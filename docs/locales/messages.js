@@ -84,6 +84,10 @@ window.APP_MESSAGES={
     "ar": "أطفال سددوا التسجيل",
     "fr": "Frais d’inscription réglés"
   },
+  "dashboard.exemptChildren": {
+    "ar": "الأطفال المعفيون",
+    "fr": "Élèves exonérés"
+  },
   "ui.7585be92d87c": {
     "ar": "طفل",
     "fr": "enfant"

@@ -153,6 +153,9 @@ function summaryWindow(label){
     if(label===`${I18N.tr("ui.e88c75392bba")}`){
         body=detailLine(`${I18N.tr("ui.e88c75392bba")}`,o.students_count)+detailLine(`${I18N.tr("ui.d71adf2da096")}`,o.archived_students||0);
         target=demoCan('students')?`<button class="secondary" data-summary-go="students">${I18N.tr("ui.591a28aae99e")}</button>`:'';
+    }else if(label===I18N.tr('dashboard.exemptChildren')){
+        body=detailLine(label,o.exempt_children);
+        target=demoCan('students')?`<button class="secondary" data-summary-go="students">${I18N.tr("ui.591a28aae99e")}</button>`:'';
     }else if([`${I18N.tr("ui.d06ec6b8635e")}`,`${I18N.tr("ui.2b1b334f72c2")}`,`${I18N.tr("ui.996ecb25be62")}`].includes(label)){
         body=detailLine(`${I18N.tr("ui.953dcce35628")}`,o.registration_cash)+detailLine(`${I18N.tr("ui.723744f1f4fc")}`,o.gilet_cash)+detailLine(`${I18N.tr("ui.f0021314ed93")}`,o.monthly_cash)+detailLine(`${I18N.tr("ui.a4cead0577d7")}`,o.total_cash)+detailLine(`${I18N.tr("ui.2b1b334f72c2")}`,o.registration_children)+detailLine(`${I18N.tr("ui.996ecb25be62")}`,o.gilet_count);
         if(demoCan('receipts')){body+=detailLine(`${I18N.tr("ui.7e45862ea3f6")}`,receipts.filter(r=>!r.cancelled).length);target=`<button class="secondary" data-summary-go="payments">${I18N.tr("ui.8087ddf8d19f")}</button>`;}
@@ -269,7 +272,7 @@ render=function(){
     }
     if(page==='dashboard'){
         document.querySelectorAll('#content [data-profile]').forEach(b=>{if(students.find(s=>s.id===b.dataset.profile)?.cancelled)b.closest('.receipt-row')?.remove();});
-        document.querySelectorAll('#content .stat').forEach(card=>{const label=card.querySelector('.stat-label')?.textContent.trim();if([`${I18N.tr("ui.e88c75392bba")}`,`${I18N.tr("ui.d06ec6b8635e")}`,`${I18N.tr("ui.03a4c3145ccb")}`,`${I18N.tr("ui.9d3241abd96d")}`,`${I18N.tr("ui.1a02c0e12c4c")}`,`${I18N.tr("ui.2b1b334f72c2")}`,`${I18N.tr("ui.996ecb25be62")}`].includes(label)){card.setAttribute('role','button');card.tabIndex=0;card.onclick=()=>summaryWindow(label);card.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();summaryWindow(label);}};}});
+        document.querySelectorAll('#content .stat').forEach(card=>{const label=card.querySelector('.stat-label')?.textContent.trim();if([`${I18N.tr("ui.e88c75392bba")}`,`${I18N.tr("ui.d06ec6b8635e")}`,`${I18N.tr("ui.03a4c3145ccb")}`,`${I18N.tr("ui.9d3241abd96d")}`,`${I18N.tr("ui.1a02c0e12c4c")}`,`${I18N.tr("ui.2b1b334f72c2")}`,`${I18N.tr("ui.996ecb25be62")}`,I18N.tr('dashboard.exemptChildren')].includes(label)){card.setAttribute('role','button');card.tabIndex=0;card.onclick=()=>summaryWindow(label);card.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();summaryWindow(label);}};}});
     }
     const receiptToggle=$('#receipt-archived');if(receiptToggle)receiptToggle.onchange=()=>{includeArchivedReceipts=receiptToggle.checked;$('#receipt-rows').innerHTML=receiptRows();bindReceiptRows();};
     const archiveInput=$('#archive-search');if(archiveInput)archiveInput.oninput=event=>{archiveScreen.query=event.target.value;$('#archive-rows').innerHTML=archiveRows();};

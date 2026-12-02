@@ -79,10 +79,10 @@ status=s=>demoCan('receipts')?liveStatus(s):'<span class="muted">—</span>';
 const liveStat=stat;
 stat=function(icon,label,value,...rest){
     const keys={'الطلاب الحاليون':'students_count','إجمالي المقبوضات':'total_cash','إجمالي المصروفات':'expenses','الباقي من المداخيل':'remaining_cash',
-        'الباقي على الطلاب':'due_now','أطفال سددوا التسجيل':'registration_children','جيليه مدفوعة':'gilet_count',
+        'الباقي على الطلاب':'due_now','أطفال سددوا التسجيل':'registration_children','الأطفال المعفيون':'exempt_children','جيليه مدفوعة':'gilet_count',
         'قبض التسجيل':'registration_cash','قبض الجيليه':'gilet_cash','قبض الشهرية':'monthly_cash'};
     if(liveData?.overview&&keys[label]){
-        const raw=liveData.overview[keys[label]];value=['registration_children','gilet_count','students_count'].includes(keys[label])?raw:money(raw);
+        const raw=liveData.overview[keys[label]];value=['gilet_count','students_count'].includes(keys[label])?raw:money(raw);
     }
     return liveStat(icon,label,value,...rest);
 };

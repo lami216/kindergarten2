@@ -1226,7 +1226,7 @@ def _total_due(conn, day):
         return int(c.fetchone()['due'])
 
 
-def financial_report(conn, start, end, *, materialize=True):
+def financial_report(conn, start, end, *, materialize=True, _current_roster=False):
     """ONE old-ouguiya cash projection; allocations partition receipts, not extra cash.
 
     Expenses use actual cash events; teacher payments and advances represent
@@ -1237,6 +1237,7 @@ def financial_report(conn, start, end, *, materialize=True):
     _assert_date_range(start,end)
     if materialize:
         _ensure_all_started(end)
+    roster_counts = {}
     with conn.cursor() as c:
         c.execute("""SELECT COALESCE(SUM(amount),0) AS n FROM monthly_receipts
                      WHERE state='active' AND received_on BETWEEN %s AND %s""",(start,end))
@@ -1268,19 +1269,39 @@ def financial_report(conn, start, end, *, materialize=True):
              AND r.received_on BETWEEN %s AND %s AND p.starts>r.received_on""",
              (start,end))
         prepaid=int(c.fetchone()["n"])
-        c.execute("""SELECT fully.kind,COUNT(DISTINCT fully.student_id) AS n FROM (
-            SELECT f.student_id,f.kind,f.price,MAX(r.received_on) AS completed_on,
-                   SUM(a.amount) AS paid
-            FROM monthly_fees f JOIN monthly_allocations a ON a.fee_id=f.fee_id
-            JOIN monthly_receipts r ON r.receipt_id=a.receipt_id
-            WHERE f.price>0 AND a.active
-              AND r.state='active'
-              AND r.received_on<=%s
+        completed_fees = """WITH fully_paid AS (
+            SELECT f.student_id,f.kind,MAX(r.received_on) AS completed_on
+            FROM monthly_fees f JOIN monthly_allocations a USING(fee_id)
+            JOIN monthly_receipts r USING(receipt_id)
+            WHERE f.price>0 AND a.active AND r.state='active' AND r.received_on<=%s
             GROUP BY f.fee_id
-            HAVING SUM(a.amount)=MAX(f.price)
-        ) fully WHERE fully.completed_on BETWEEN %s AND %s GROUP BY fully.kind""",
-                  (end,start,end))
-        counts={r["kind"]:int(r["n"]) for r in c.fetchall()}
+            HAVING SUM(a.amount)=f.price
+        ), completed_fees AS (
+            SELECT student_id,kind FROM fully_paid WHERE completed_on BETWEEN %s AND %s
+        )"""
+        if _current_roster:
+            # Count current children and their registration categories together.
+            # Their current status does not remove earlier cash receipts.
+            c.execute(completed_fees + """
+                SELECT COUNT(*) FILTER(WHERE s.archived_at IS NULL) AS students_count,
+                       COUNT(*) FILTER(WHERE s.archived_at IS NOT NULL) AS archived_students,
+                       COUNT(*) FILTER(WHERE s.archived_at IS NULL AND a.archived_at IS NULL
+                           AND a.status='regular' AND p.student_id IS NOT NULL) AS registration_children,
+                       COUNT(*) FILTER(WHERE s.archived_at IS NULL AND a.archived_at IS NULL
+                           AND a.status='exempt') AS exempt_children,
+                       (SELECT COUNT(DISTINCT student_id) FROM completed_fees
+                           WHERE kind='gilet') AS gilet_count
+                FROM students s LEFT JOIN monthly_accounts a USING(student_id)
+                LEFT JOIN completed_fees p ON p.student_id=s.student_id AND p.kind='registration'""",
+                (end, start, end))
+            result = c.fetchone()
+            counts = {'registration': result['registration_children'], 'gilet': result['gilet_count']}
+            roster_counts = {key: result[key] for key in ('students_count', 'archived_students', 'exempt_children')}
+        else:
+            c.execute(completed_fees + """
+                SELECT kind,COUNT(DISTINCT student_id) AS n FROM completed_fees GROUP BY kind""",
+                (end, start, end))
+            counts = {r['kind']: int(r['n']) for r in c.fetchall()}
         c.execute("""SELECT COUNT(*) AS n FROM monthly_allocations a JOIN monthly_receipts r USING(receipt_id)
             WHERE a.gilet_sale_id IS NOT NULL AND a.active AND r.state='active'
             AND r.received_on BETWEEN %s AND %s""",(start,end))
@@ -1307,7 +1328,8 @@ def financial_report(conn, start, end, *, materialize=True):
             "monthly_cash":monthly,"prepaid_cash":prepaid,
             "new_cash":cash,"total_cash":cash,
             "operational_cash":operational,"salary_cash":salaries,"advance_cash":advances,
-            "expenses":outflow,"remaining_cash":cash-outflow,"due_now":outstanding}
+            "expenses":outflow,"remaining_cash":cash-outflow,"due_now":outstanding,
+            **roster_counts}
 
 
 def financial_overview(conn, *, materialize=True):
@@ -1316,4 +1338,4 @@ def financial_overview(conn, *, materialize=True):
     Reuse the report's receipt/cash-event projection, including cancellations,
     payroll and advances, without imposing a month or school-year filter.
     """
-    return financial_report(conn, date.min, today(), materialize=materialize)
+    return financial_report(conn, date.min, today(), materialize=materialize, _current_roster=True)
