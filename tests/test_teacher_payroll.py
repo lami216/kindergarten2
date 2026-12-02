@@ -1,6 +1,7 @@
 """Month balances, recoveries and reversals through authenticated real HTTP."""
 import uuid
 from concurrent.futures import ThreadPoolExecutor
+from datetime import date
 import pytest
 from tests.test_live_pages_http import browser,login,post
 from tests.test_access_control import access
@@ -225,10 +226,31 @@ def test_wrong_unlinked_historical_recovery_has_explicit_audited_correction(brow
     a=account(c,s,t);assert a['salaries'][0]['cash_amount']==1500 and a['salaries'][0]['advance']==0
     assert next(p for p in a['periods'] if p['salary_month']=='2026-10')['remaining']==500
 
-def test_correcting_hire_date_does_not_create_debt_before_employment(browser):
-    c,_=browser;s=login(c);t=setup_teacher(c,s);teacher=c.get('/api/snapshot').json()['teachers'][0]
-    r=post(c,s,'tools.change',dict(table='teachers',mode='edit',id=t,revision=teacher['revision'],values={'hire_date':'2026-11-01'},reason='تصحيح بداية العمل',confirmed=True));assert r.status_code==200,r.text
-    a=account(c,s,t);assert [p['salary_month'] for p in a['periods']]==['2026-11'] and a['summary']['overdue']==0
+@pytest.mark.parametrize('as_of,expected_periods,expected_overdue', [
+    (date(2026, 11, 18), [('2026-11', 'current')], 0),
+    (date(2026, 12, 2), [('2026-11', 'due'), ('2026-12', 'current')], 2000),
+])
+def test_correcting_hire_date_does_not_create_debt_before_employment(
+    browser, monkeypatch, as_of, expected_periods, expected_overdue,
+):
+    import monthly_finance
+    import teacher_payroll
+
+    monkeypatch.setattr(monthly_finance, 'today', lambda: as_of)
+    monkeypatch.setattr(teacher_payroll, 'today', lambda: as_of)
+    client, _ = browser
+    session = login(client)
+    teacher_id = setup_teacher(client, session)
+    teacher = client.get('/api/snapshot').json()['teachers'][0]
+    result = post(client, session, 'tools.change', dict(
+        table='teachers', mode='edit', id=teacher_id, revision=teacher['revision'],
+        values={'hire_date': '2026-11-01'}, reason='تصحيح بداية العمل', confirmed=True,
+    ))
+    assert result.status_code == 200, result.text
+
+    ledger = account(client, session, teacher_id)
+    assert [(p['salary_month'], p['status']) for p in ledger['periods']] == expected_periods
+    assert ledger['summary']['overdue'] == expected_overdue
 
 def test_teacher_view_does_not_reveal_salary_without_money_permission(browser):
     c,_=browser;s=login(c);t=setup_teacher(c,s)
