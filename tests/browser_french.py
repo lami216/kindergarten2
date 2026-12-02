@@ -101,7 +101,7 @@ async def main():
             for ident in await page.locator('[data-roll-status="present"]:enabled').evaluate_all('(es)=>es.map(e=>e.dataset.rollPerson)'):
                 await page.locator('[data-roll-person="'+ident+'"][data-roll-status="present"]').click()
             await page.locator('[data-roll-person="1"][data-roll-status="excused"]').click()
-            await page.locator('[data-roll-excuse="1"]').fill('Rendez-vous médical — موعد طبي')
+            await expect(page.locator('[data-roll-excuse]')).to_have_count(0)
             await page.screenshot(path=str(out/'attendance-fr.png'),full_page=True)
             await page.locator('#roll-review').click()
             await page.locator('#roll-save').click()

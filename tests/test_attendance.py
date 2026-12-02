@@ -50,12 +50,13 @@ def test_three_states_percentages_excuses_and_unmarked_days(browser):
         c.execute("SELECT COUNT(*) AS n FROM record_changes WHERE table_name='student_attendance'");assert c.fetchone()['n']==3
 
 
-@pytest.mark.parametrize('case',['excuse','future','duplicate','unknown'])
+@pytest.mark.parametrize('case',['long-excuse','invalid-excuse','future','duplicate','unknown'])
 def test_invalid_batch_has_no_partial_writes(browser,case):
     client,conn=browser;s=login(client);ident=student(client,s)
     entries=[dict(person=ident,status='present',revision=0,excuse='')]
     on=F.today()
-    if case=='excuse':entries.append(dict(person=student(client,s),status='excused',revision=0,excuse=' '))
+    if case=='long-excuse':entries.append(dict(person=student(client,s),status='excused',revision=0,excuse='x'*1001))
+    if case=='invalid-excuse':entries.append(dict(person=student(client,s),status='excused',revision=0,excuse=[]))
     if case=='future':on+=timedelta(days=1)
     if case=='duplicate':entries*=2
     if case=='unknown':entries.append(dict(person='missing',status='present',revision=0,excuse=''))

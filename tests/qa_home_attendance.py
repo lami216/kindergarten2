@@ -76,9 +76,10 @@ def setup(root):
                     conn.commit()
                     conn.autocommit = True
                     with conn.cursor() as cursor:
+                        import schema_migrations as M
                         cursor.execute('SELECT MAX(version) AS version FROM app_schema_migrations')
-                        if cursor.fetchone()['version'] != 21:
-                            raise RuntimeError('Attendance QA requires official schema version 21')
+                        if cursor.fetchone()['version'] != M.VERSION:
+                            raise RuntimeError('Attendance QA requires the current official schema version')
                         cursor.execute('SELECT * FROM school_departments ORDER BY department_id')
                         initial = cursor.fetchall()
                     if len(initial) != 1:

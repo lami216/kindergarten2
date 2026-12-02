@@ -217,9 +217,6 @@ def snapshot(conn, profile):
         result['prices']={k:int(v) for k,v in tariff[0].items()} if tariff else None
     if A.can('reports.view'):
         result['overview']=F.financial_overview(conn,materialize=False)
-        counts=rows(conn,'SELECT COUNT(*) FILTER(WHERE archived_at IS NULL) AS active, COUNT(*) FILTER(WHERE archived_at IS NOT NULL) AS archived FROM students')[0]
-        result['overview']['students_count']=counts['active']
-        result['overview']['archived_students']=counts['archived']
     if A.can('history.view'):
         result['changes']=rows(conn,'''SELECT change_id AS id,table_name AS type,record_key AS key,action,
             before_state AS before,after_state AS after,reason,actor,actor_user_id AS "actorId",happened_at AS time

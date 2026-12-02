@@ -22,8 +22,13 @@ def migrate(conn):
                 excuse TEXT NOT NULL DEFAULT '', department_id INTEGER REFERENCES school_departments(department_id) ON DELETE RESTRICT,
                 department_name TEXT NOT NULL DEFAULT '', revision BIGINT NOT NULL DEFAULT 1,
                 cancelled_at TIMESTAMPTZ, updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-                CHECK(status<>'excused' OR length(btrim(excuse))>0), UNIQUE(person_id,on_date))''').format(
+                UNIQUE(person_id,on_date))''').format(
                     sql.Identifier(table),sql.Identifier(entity),sql.Identifier(pk)))
+            # Schema 22 removes only the original, automatically named rule
+            # requiring a reason. Existing attendance, reasons and audit rows
+            # are retained; status validity and person/day uniqueness remain.
+            c.execute(sql.SQL('ALTER TABLE {} DROP CONSTRAINT IF EXISTS {}').format(
+                sql.Identifier(table),sql.Identifier(table+'_check')))
             c.execute(sql.SQL('CREATE INDEX IF NOT EXISTS {} ON {}(on_date) WHERE cancelled_at IS NULL').format(
                 sql.Identifier(table+'_date'),sql.Identifier(table)))
 
@@ -211,20 +216,24 @@ def save(conn,data,profile):
         if status not in STATUSES|{''}:raise ValueError('حالة الحضور غير صحيحة.')
         if not isinstance(excuse,str) or len(excuse)>1000:raise ValueError('العذر حتى 1000 حرف.')
         excuse=excuse.strip() if status=='excused' else ''
-        if status=='excused' and not excuse:raise ValueError('اكتب عذر الغياب قبل الحفظ.')
         if type(item.get('revision')) is not int or item['revision']<0:raise ValueError('أعد تحميل سجل الحضور.')
-        normalized[ident]=(status,excuse,item['revision'])
+        normalized[ident]=(status,excuse,item['revision'],'excuse' in item)
     with conn.cursor() as c:
         A.require(c,resource+'.view')
         c.execute('SELECT pg_advisory_xact_lock(hashtextextended(%s,0))',('attendance:'+table+':'+str(on),))
         H.context(c,profile['username'],str(data.get('reason') or 'تحديث سجل الحضور اليومي')[:2000])
-        for ident,(status,excuse,revision) in sorted(normalized.items()):
+        for ident,(status,excuse,revision,has_excuse) in sorted(normalized.items()):
             # Entity lock prevents a concurrent archive from accepting new attendance.
             c.execute(sql.SQL('SELECT * FROM {} WHERE {}=%s FOR SHARE').format(sql.Identifier(entity),sql.Identifier(pk)),(ident,))
             person=c.fetchone()
             if not person:raise ValueError('الملف غير موجود؛ حدّث القائمة.')
             c.execute(sql.SQL('SELECT * FROM {} WHERE person_id=%s AND on_date=%s FOR UPDATE').format(sql.Identifier(table)),(ident,on))
             old=c.fetchone();cancelled=not status
+            # The simplified status-only UI has no reason field. Omitting
+            # that field must not erase an earlier explanation on an unchanged
+            # excused record (including restoration of its cancelled entry).
+            if old and status=='excused' and old['status']=='excused' and not has_excuse:
+                excuse=old['excuse']
             if old and old['revision']!=revision:raise ValueError('تغيّر حضور أحد الأشخاص من جلسة أخرى؛ أعد تحميل اليوم قبل الحفظ.')
             if not old and revision:raise ValueError('تغيّر السجل؛ أعد تحميل اليوم.')
             if not old and cancelled:continue

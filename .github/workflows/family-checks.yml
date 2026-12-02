@@ -87,6 +87,8 @@ jobs:
           fi
           printf 'Acquire::Retries "3";\nAcquire::http::Timeout "30";\nAcquire::https::Timeout "30";\n' | sudo tee /etc/apt/apt.conf.d/80-ci-downloads
           python -m playwright install --with-deps chromium
+      - name: Dashboard registration payers and exempt children in the unified interface
+        run: python -m tests.browser_unified_pages_preview
       - name: Actual Streamlit and Starlette image, ZIP and PDF responses
         run: python -m tests.browser_dependency_responses
       - name: French interface, LTR mobile and login language selection
@@ -201,6 +203,9 @@ jobs:
           set -euo pipefail
           node --check live/home-attendance.js
           node --check live/attendance-overview.js
+          node --check live/attendance-session.js
+          node --check live/workspace.js
+          node --check docs/preview.js
           qa="$KG_QA_OUT"
           api_pid=''
           cleanup_daily_attendance() {
@@ -228,6 +233,7 @@ jobs:
           export KG_DAILY_STATE="$qa/state.json"
           python -m tests.browser_home_attendance
           python -m tests.browser_attendance_design
+          KG_MOBILE_KEYBOARD_STATE="$qa/state.json" python -m tests.browser_mobile_keyboard
       - name: Start isolated QA previews
         shell: bash
         run: |

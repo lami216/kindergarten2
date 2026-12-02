@@ -27,6 +27,20 @@ const expenses = window.LIVE_APP ? [] : [{category:'قرطاسية ومطبوع�
 let page = 'dashboard', profileId = null, studentMode = 'list', financeTab = 'payment', receiptChild = null, receiptSearch = '';
 const titles = {dashboard:`${I18N.tr("ui.bfcf48307970")}`,students:`${I18N.tr("ui.d776ee44ddda")}`,registration:`${I18N.tr("ui.44ebad4f1085")}`,payments:`${I18N.tr("ui.6c5b0b3fae4c")}`,expenses:`${I18N.tr("ui.4d514b65a483")}`};
 const total = (rows,key) => rows.reduce((n,r) => n+(r[key]||0),0);
+function dashboardRegistrationCounts(roster, paymentReceipts){
+ const paidByStudent=new Map();
+ for(const receipt of paymentReceipts){
+  if(receipt.cancelled||receipt.date>today)continue;
+  paidByStudent.set(receipt.student,(paidByStudent.get(receipt.student)||0)+Number(receipt.registration||0));
+ }
+ let registration_children=0,exempt_children=0;
+ for(const student of roster){
+  if(student.cancelled)continue;
+  if(student.exempt)exempt_children++;
+  else if(student.registration>0&&paidByStudent.get(student.id)===student.registration)registration_children++;
+ }
+ return {registration_children,exempt_children};
+}
 function account(s){const rs=receipts.filter(r=>r.student===s.id&&!r.cancelled);const paid=total(rs,'amount');const monthPaid=total(rs,'monthly');const feeDue=Math.max(0,s.registration-total(rs,'registration'))+Math.max(0,s.gilet-total(rs,'gilet'));return {paid,monthPaid,due:s.exempt||s.cancelled?0:feeDue+Math.max(0,3000-monthPaid),full:Math.floor(monthPaid/3000),rs};}
 function stat(icon,label,value,hint='',accent='#26976a',tint='#eef7f1',unit=''){
  if(hint==='أوقية قديمة'&&!unit){unit=hint;hint='';}
@@ -39,10 +53,10 @@ function status(s){return s.exempt?`<span class="status">${I18N.tr("ui.a3ae7c221
 function toast(message){$('#toast').textContent=message;$('#toast').classList.add('show');setTimeout(()=>$('#toast').classList.remove('show'),4000);}
 function navigate(next){page=next;profileId=null;render();window.scrollTo(0,0);$('#sidebar').classList.remove('open');$('#menu').setAttribute('aria-expanded','false');}
 function addStudent(){studentMode='add';navigate('students');}
-function dashboard(){const cash=total(receipts.filter(r=>r.date<=today&&!r.cancelled),'amount'),out=total(expenses.filter(e=>e.date<=today&&!e.cancelled),'paid');return `${heading(`${I18N.tr("ui.bfcf48307970")}`,`${I18N.tr("ui.5942be1aae8b")}`,`<button class="home-shortcut secondary" id="home-student">${I18N.tr("ui.5daa68d2bf1a")}</button><button class="home-shortcut secondary" data-go="payments">${I18N.tr("ui.153fa1722db4")}</button><button class="home-shortcut secondary" data-go="expenses">${I18N.tr("ui.367a202c53ea")}</button>`)}
+function dashboard(){const cash=total(receipts.filter(r=>r.date<=today&&!r.cancelled),'amount'),out=total(expenses.filter(e=>e.date<=today&&!e.cancelled),'paid');const {registration_children,exempt_children}=dashboardRegistrationCounts(students,receipts);return `${heading(`${I18N.tr("ui.bfcf48307970")}`,`${I18N.tr("ui.5942be1aae8b")}`,`<button class="home-shortcut secondary" id="home-student">${I18N.tr("ui.5daa68d2bf1a")}</button><button class="home-shortcut secondary" data-go="payments">${I18N.tr("ui.153fa1722db4")}</button><button class="home-shortcut secondary" data-go="expenses">${I18N.tr("ui.367a202c53ea")}</button>`)}
  <div class="section-top"><h2>${I18N.tr("ui.f355c1299b86")}</h2><span class="muted">${I18N.tr("ui.0c793b53467a")}</span></div>
  <div class="stats">${stat('🎒','الطلاب الحاليون',students.filter(s=>!s.cancelled).length,'','#26976a','#eef7f1','طالب')}${stat('💵','إجمالي المقبوضات',money(cash),'أوقية قديمة')}${stat('📦','إجمالي المصروفات',money(out),'أوقية قديمة','#be123c','#fff1f2')}${stat('💰','الباقي من المداخيل',money(cash-out),'أوقية قديمة','#0369a1','#e0f2fe')}</div>
- <div class="stats three">${stat('⏳','الباقي على الطلاب',money(students.reduce((n,s)=>n+account(s).due,0)),'أوقية قديمة','#b45309','#fffbeb')}${stat('📝','أطفال سددوا التسجيل',students.filter(s=>s.registration>0&&total(account(s).rs,'registration')>=s.registration).length,'','#26976a','#eef7f1','طفل')}${stat('🧥','جيليه مدفوعة',students.filter(s=>s.gilet>0&&total(account(s).rs,'gilet')>=s.gilet).length,'','#7c3aed','#f5f3ff','قطعة')}</div>
+ <div class="stats three">${stat('⏳','الباقي على الطلاب',money(students.reduce((n,s)=>n+account(s).due,0)),'أوقية قديمة','#b45309','#fffbeb')}${stat('🧥','جيليه مدفوعة',students.filter(s=>s.gilet>0&&total(account(s).rs,'gilet')>=s.gilet).length,'','#7c3aed','#f5f3ff','قطعة')}${stat('📝','أطفال سددوا التسجيل',money(registration_children),'','#26976a','#eef7f1','طفل')}${stat('🤝','الأطفال المعفيون',money(exempt_children),'','#0e7490','#ecfeff','طفل')}</div>
  <details><summary>${I18N.tr("ui.48de769bbba7")}</summary><p>${I18N.tr("ui.903eb96474ad")}</p><div class="stats three">${stat('📝','قبض التسجيل',money(total(receipts.filter(r=>!r.cancelled),'registration')),'أوقية قديمة')}${stat('🧥','قبض الجيليه',money(total(receipts.filter(r=>!r.cancelled),'gilet')),'أوقية قديمة')}${stat('📅','قبض الشهرية',money(total(receipts.filter(r=>!r.cancelled),'monthly')),'أوقية قديمة')}</div></details>
  <div class="two-col body-space"><div class="panel"><div class="panel-title"><h2>${I18N.tr("ui.b2b6ee0bb4cb")}</h2><button class="link-button" id="home-receipts">${I18N.tr("ui.36429f823538")}</button></div><div class="table-wrap"><table><thead><tr><th>${I18N.tr("ui.78a30aee96c2")}</th><th>${I18N.tr("ui.1cd480f91b24")}</th><th>${I18N.tr("ui.d90c384199ac")}</th></tr></thead><tbody>${receipts.filter(r=>!r.cancelled).slice(-4).reverse().map(r=>`<tr><td>${person(students.find(s=>s.id===r.student))}</td><td>${money(r.amount)}<small> ${I18N.tr("ui.57ef9aeee890")}</small></td><td>${r.date}</td></tr>`).join('')}</tbody></table></div></div><div class="panel"><div class="panel-title"><h2>${I18N.tr("ui.a5ca9ea03b56")}</h2><span>${I18N.tr("ui.2290e7654170")}</span></div>${students.filter(s=>account(s).due).map(s=>`<div class="receipt-row">${person(s)}<div><span class="status amber">${I18N.tr("ui.256481ee805d",{p0:money(account(s).due)})}</span><button class="link-button" data-profile="${esc(s.id)}">${I18N.tr("ui.c9abb1d2975f")}</button></div></div>`).join('')||`<div class="empty">${I18N.tr("ui.a8ab48ba0310")}</div>`}</div></div>`;}
 function studentList(){return `${heading(`${I18N.tr("ui.d776ee44ddda")}`,`${I18N.tr("ui.67a5080b66d0")}`,`<button class="primary" id="add-student">${I18N.tr("ui.024d6b2388e5")}</button>`)}<div class="panel"><div class="filters"><h2>${I18N.tr("ui.4816c0617cec")} <small>(${students.filter(s=>!s.cancelled).length})</small></h2><input class="search" id="student-search" aria-label="${I18N.tr("ui.f070635e8a9b")}" placeholder="${I18N.tr("ui.40e29f02bd6c")}"></div><div class="table-wrap"><table><thead><tr><th>${I18N.tr("ui.347068162adb")}</th><th>${I18N.tr("ui.561d59fa49da")}</th><th>${I18N.tr("ui.13199f79c5e7")}</th><th></th></tr></thead><tbody id="student-rows">${studentRows(students.filter(s=>!s.cancelled))}</tbody></table></div></div>`;}
@@ -78,7 +92,26 @@ function bind(){
  $('#receipt-search')?.addEventListener('input',e=>{receiptSearch=e.target.value;$('#receipt-rows').innerHTML=receiptRows();bindReceiptRows();});
  document.querySelectorAll('[data-receipt]').forEach(b=>b.onclick=()=>openReceipt(+b.dataset.receipt));
  if($('#student-form'))bindStudentForm();
- if($('#payment-student')){const picker=$('#payment-student');picker.value=receiptChild||'';picker.onchange=()=>{receiptChild=(window.LIVE_APP?picker.value:+picker.value)||null;$('#payment-body').innerHTML=receiptChild?paymentBody(students.find(s=>s.id===receiptChild)):'';bindPayment();};$('#payment-search').oninput=e=>{const current=receiptChild;picker.innerHTML=paymentOptions(e.target.value);picker.value=current||'';picker.onchange();};picker.onchange();}
+ if($('#payment-student')){
+  const picker=$('#payment-student');picker.value=receiptChild||'';
+  picker.onchange=()=>{receiptChild=(window.LIVE_APP?picker.value:+picker.value)||null;$('#payment-body').innerHTML=receiptChild?paymentBody(students.find(s=>s.id===receiptChild)):'';bindPayment();};
+  $('#payment-search').oninput=e=>{
+   const current=receiptChild,selected=students.find(s=>s.id===current&&!s.cancelled);
+   picker.innerHTML=paymentOptions(e.target.value);
+   // Filtering options is not a request to replace an existing payment draft.
+   // Keep an unmatched selection out of the result list until an explicit pick.
+   if(current&&selected){
+    if(![...picker.options].some(option=>option.value===String(current))){
+     const option=document.createElement('option');option.value=String(current);
+     option.textContent=selected.name;option.hidden=true;picker.append(option);
+    }
+    picker.value=String(current);
+   }else{
+    picker.value='';if(current)picker.onchange();
+   }
+  };
+  picker.onchange();
+ }
  if($('#expense-form'))bindExpenseForm();
  if($('#department-form'))bindDepartments();
 }
