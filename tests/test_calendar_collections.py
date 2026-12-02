@@ -401,4 +401,4 @@ def test_upgrade20_preserves_business_evidence_and_legacy_report_cutoff(browser,
     assert F.financial_report(conn,before,before,materialize=False)['due_now']==old_due
     with conn.cursor() as c:
         c.execute('SELECT MAX(version) AS version FROM app_schema_migrations')
-        assert c.fetchone()['version']==21
+        assert c.fetchone()['version']==M.VERSION

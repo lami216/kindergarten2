@@ -11,7 +11,7 @@ import psycopg2
 from psycopg2.extras import RealDictCursor
 from psycopg2.extensions import TRANSACTION_STATUS_IDLE
 
-VERSION = 21
+VERSION = 22
 LOCK = 82416100
 
 
@@ -36,8 +36,14 @@ def upgrade(connection):
             if current == VERSION:
                 connection.commit()
                 return False
-        import db
-        db._apply_schema(connection)
+        if current == 21 and VERSION == 22:
+            # This attendance-only upgrade must not replay older adoption
+            # backfills against accounts created since their original upgrade.
+            import attendance
+            attendance.migrate(connection)
+        else:
+            import db
+            db._apply_schema(connection)
         with connection.cursor() as cursor:
             cursor.execute('INSERT INTO app_schema_migrations(version) VALUES(%s)', (VERSION,))
         connection.commit()

@@ -201,6 +201,9 @@ jobs:
           set -euo pipefail
           node --check live/home-attendance.js
           node --check live/attendance-overview.js
+          node --check live/attendance-session.js
+          node --check live/workspace.js
+          node --check docs/preview.js
           qa="$KG_QA_OUT"
           api_pid=''
           cleanup_daily_attendance() {
@@ -228,6 +231,7 @@ jobs:
           export KG_DAILY_STATE="$qa/state.json"
           python -m tests.browser_home_attendance
           python -m tests.browser_attendance_design
+          KG_MOBILE_KEYBOARD_STATE="$qa/state.json" python -m tests.browser_mobile_keyboard
       - name: Start isolated QA previews
         shell: bash
         run: |

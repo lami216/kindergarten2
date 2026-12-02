@@ -2776,8 +2776,8 @@
     "fr": "Annuler la session"
   },
   "ui.59dd497eee3b": {
-    "ar": "اختر حالة كل اسم بنفسك. الغياب بعذر يحتاج كتابة السبب.",
-    "fr": "Choisissez vous-même le statut de chaque personne. Une absence justifiée nécessite un motif."
+    "ar": "اختر حالة كل اسم بنفسك. يكفي تحديد «غائب بعذر» دون كتابة سبب.",
+    "fr": "Choisissez le statut de chaque personne. Sélectionner « Absence justifiée » suffit, sans motif à saisir."
   },
   "ui.9dc4221fabb4": {
     "ar": "هذه الحالات المسجلة؛ لا توجد صلاحية لتغييرها.",

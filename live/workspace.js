@@ -64,6 +64,15 @@ function receiptScreen(){
     return `${heading(`${I18N.tr("ui.78ba4b68be77",{p0:r.id})}`,`${I18N.tr("ui.df3c75fa3c0e")}`,`<button class="secondary" data-return-receipts>${I18N.tr("ui.ceb9efa64a1f")}</button>`)}<section class="panel page-receipt" id="receipt-page"><span class="badge">${I18N.tr("ui.06aacc984eba")}</span>${r.cancelled?`<p class="notice-box">${I18N.tr("ui.5a65d9be6038")}</p>`:''}<div class="row-person body-space">${studentAvatar(s)}<div><h2>${esc(s.name)}</h2><p class="muted">${esc(s.parent)} · ${esc(s.phone)}</p></div></div><p>${I18N.tr("ui.a17de5e4aec4",{p0:esc(I18N.date(r.date))})}</p><div class="receipt-total">${money(r.amount)} <small>${I18N.tr("ui.894811c10b8d")}</small></div><div class="summary-detail">${detailLine(`${I18N.tr("ui.7dd297215d19")}`,r.registration)}${detailLine(`${I18N.tr("ui.c0a240e22598")}`,r.gilet)}${detailLine(`${I18N.tr("ui.e00922512362")}`,r.monthly)}</div><div class="actions"><a class="secondary" href="/api/receipt/${r.id}" target="_blank" rel="noopener">${I18N.tr("ui.47eb54fb2cf4")}</a>${recordActions('receipts',r.id,r.cancelled)}</div></section>`;
 }
 let expenseTerm='';
+function expenseRows(){
+    const rows=expenses.filter(e=>!e.cancelled&&searchText(e.category+' '+e.payee).includes(searchText(expenseTerm))).slice().reverse();
+    const html=pageSlice('expenses',rows,rs=>rs.map(e=>'<tr><td>'+esc(e.category)+'<small>'+esc(e.payee)+'</small></td><td>'+money(e.amount)+'</td><td>'+money(e.paid)+'</td><td>'+money(e.amount-e.paid)+'</td><td>'+recordActions('expenses',e.id)+(e.amount>e.paid&&demoCan('expenses','edit')?`<button class="secondary small" data-settle="${e.id}">${I18N.tr("ui.b12f5645cbcc")}</button>`:'')+'</td></tr>').join(''));
+    return html+'<tr><td colspan="5">'+pager('expenses')+'</td></tr>';
+}
+function repaintExpenses(){
+    const rows=$('#expense-rows');if(!rows)return;
+    rows.innerHTML=expenseRows();bindRecordButtons();
+}
 const workspaceExpensePage=expensePage;
 expensePage=function(){
     const t=document.createElement('template');t.innerHTML=workspaceExpensePage();
@@ -71,9 +80,8 @@ expensePage=function(){
     const table=t.content.querySelector('table');
     if(table){
         table.querySelector('thead tr').insertAdjacentHTML('beforeend',`<th>${I18N.tr("ui.9200595fd0fe")}</th>`);
-        const rows=expenses.filter(e=>!e.cancelled&&searchText(e.category+' '+e.payee).includes(searchText(expenseTerm))).slice().reverse();
-        const html=pageSlice('expenses',rows,rs=>rs.map(e=>'<tr><td>'+esc(e.category)+'<small>'+esc(e.payee)+'</small></td><td>'+money(e.amount)+'</td><td>'+money(e.paid)+'</td><td>'+money(e.amount-e.paid)+'</td><td>'+recordActions('expenses',e.id)+(e.amount>e.paid&&demoCan('expenses','edit')?`<button class="secondary small" data-settle="${e.id}">${I18N.tr("ui.b12f5645cbcc")}</button>`:'')+'</td></tr>').join(''));
-        table.querySelector('tbody').innerHTML=html+'<tr><td colspan="5">'+pager('expenses')+'</td></tr>';
+        table.querySelector('tbody').id='expense-rows';
+        table.querySelector('tbody').innerHTML=expenseRows();
         table.closest('.table-wrap').insertAdjacentHTML('beforebegin',`<label class="body-space">${I18N.tr("ui.c34706c9bf43")}<input id="expense-search" value="${esc(expenseTerm)}" placeholder="${I18N.tr("ui.e44ca6e77ab3")}"></label>`);
     }
     return t.innerHTML;
@@ -91,10 +99,14 @@ demoShowMetrics=function(){
     const labels=user.permissions.map(p=>{const server=livePermission(p),[area,action]=server.split('.');return I18N.sourceLabel(liveData.resources[area]?.title||area)+': '+(demoActions[action==='delete'?'cancel':action]||action);});
     $('#demo-activity-body').innerHTML='<p class="muted">'+esc(user.admin?`${I18N.tr("ui.71b8637823f9")}`:labels.join(`${I18N.tr("ui.bc4d631526af")} `)||`${I18N.tr("ui.b69fafc9d9c7")}`)+'</p><div class="stats">'+stat('🎒','طلاب سجلهم',m.students)+stat('📦','مصروفات سجلها',m.expenses)+stat('💵','صافي مصروفاته',money(m.cash),'أوقية قديمة')+stat('🧾','دفعات سجلها',m.payments)+stat('✏️','تعديلات محفوظة',m.edits)+stat('🕘','إلغاءات محفوظة',m.cancellations)+'</div>';
 };
-function archiveScreen(){
+function archiveRows(){
     const input=archiveScreen.query||'',rows=students.filter(s=>s.cancelled&&childMatches(s,input));
     const html=pageSlice('archives',rows,rs=>rs.map(s=>`<div class="list-card"><div class="row-person">${studentAvatar(s)}<div><strong>${esc(s.name)}</strong><small>${esc(s.parent)} · ${esc(s.phone)}</small></div></div><div class="actions"><button class="secondary small" data-archive-profile="${esc(s.id)}">${I18N.tr("ui.b5ba49dd5f73")}</button>${canRestore()?`<button class="secondary small" data-restore="${esc(s.id)}">${I18N.tr("ui.41c88d959d57")}</button>`:''}</div></div>`).join('')||`<div class="empty">${I18N.tr("ui.99eacb2dec0f")}</div>`);
-    return `${heading(`${I18N.tr("ui.66981cf53742")}`,`${I18N.tr("ui.f269eeee68d3")}`,`<button class="secondary" data-back-active>${I18N.tr("ui.e88c75392bba")}</button>`)}<div class="panel"><label>${I18N.tr("ui.17a50b597424")}<input id="archive-search" value="${esc(input)}" placeholder="${I18N.tr("ui.f6a88989e182")}"></label><div id="archive-rows">${html}${pager('archives')}</div></div>`;
+    return html+pager('archives');
+}
+function archiveScreen(){
+    const input=archiveScreen.query||'';
+    return `${heading(`${I18N.tr("ui.66981cf53742")}`,`${I18N.tr("ui.f269eeee68d3")}`,`<button class="secondary" data-back-active>${I18N.tr("ui.e88c75392bba")}</button>`)}<div class="panel"><label>${I18N.tr("ui.17a50b597424")}<input id="archive-search" value="${esc(input)}" placeholder="${I18N.tr("ui.f6a88989e182")}"></label><div id="archive-rows">${archiveRows()}</div></div>`;
 }
 function openProtected(title,body){
     $('#record-content').innerHTML=`<div class="dialog-head"><h2>${esc(title)}</h2><button type="button" class="quiet" id="workspace-close" aria-label="${I18N.tr("ui.ca90c297b099")}">✕</button></div>${body}`;
@@ -260,7 +272,7 @@ render=function(){
         document.querySelectorAll('#content .stat').forEach(card=>{const label=card.querySelector('.stat-label')?.textContent.trim();if([`${I18N.tr("ui.e88c75392bba")}`,`${I18N.tr("ui.d06ec6b8635e")}`,`${I18N.tr("ui.03a4c3145ccb")}`,`${I18N.tr("ui.9d3241abd96d")}`,`${I18N.tr("ui.1a02c0e12c4c")}`,`${I18N.tr("ui.2b1b334f72c2")}`,`${I18N.tr("ui.996ecb25be62")}`].includes(label)){card.setAttribute('role','button');card.tabIndex=0;card.onclick=()=>summaryWindow(label);card.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();summaryWindow(label);}};}});
     }
     const receiptToggle=$('#receipt-archived');if(receiptToggle)receiptToggle.onchange=()=>{includeArchivedReceipts=receiptToggle.checked;$('#receipt-rows').innerHTML=receiptRows();bindReceiptRows();};
-    const archiveInput=$('#archive-search');if(archiveInput)archiveInput.oninput=event=>{archiveScreen.query=event.target.value;const position=event.target.selectionStart;$('#content').innerHTML=archiveScreen();const next=$('#archive-search');next.focus();next.setSelectionRange(position,position);next.oninput=archiveInput.oninput;};
+    const archiveInput=$('#archive-search');if(archiveInput)archiveInput.oninput=event=>{archiveScreen.query=event.target.value;$('#archive-rows').innerHTML=archiveRows();};
     const rosterSearch=$('#student-search');if(rosterSearch)rosterSearch.oninput=e=>{$('#student-rows').innerHTML=studentRows(students.filter(s=>!s.cancelled&&childMatches(s,e.target.value)));bindProfiles();};
     bindWorkspaceInputs();
 };
@@ -282,7 +294,7 @@ function bindWorkspaceInputs(){
     const picker=$('#tool-table');if(picker)picker.onchange=()=>{toolTable=picker.value;toolPage=1;toolQuery='';toolRows=null;render();loadToolRows();};
     const search=$('#tool-search');if(search)search.oninput=()=>{toolQuery=search.value;toolPage=1;loadToolRows();};
     const archived=$('#tool-archived');if(archived)archived.onchange=()=>{toolArchived=archived.checked;toolPage=1;loadToolRows();};
-    const expense=$('#expense-search');if(expense)expense.oninput=()=>{expenseTerm=expense.value;const pos=expense.selectionStart;render();const next=$('#expense-search');next.focus();next.setSelectionRange(pos,pos);};
+    const expense=$('#expense-search');if(expense)expense.oninput=()=>{expenseTerm=expense.value;repaintExpenses();};
 }
 const workspaceSubmit=liveSubmit;
 liveSubmit=async function(form){
@@ -320,7 +332,7 @@ document.addEventListener('click',async e=>{
     const target=e.target.closest('button');if(!target)return;
     const handle=()=>{e.preventDefault();e.stopImmediatePropagation();};
     if(target.hasAttribute('data-add-pickup')){handle();const container=$('#pickup-fields');if(container.children.length>=12){toast(`${I18N.tr("ui.fdd109831559")}`,'error');return;}container.insertAdjacentHTML('beforeend',pickupFields([{}]));return;}
-    if(target.dataset.list){handle();const kind=target.dataset.list,s=listState.get(kind);s.page+=Number(target.dataset.delta);if(kind==='students'){$('#student-rows').innerHTML=studentRows(s.rows);bindProfiles();}else if(kind==='receipts'){$('#receipt-rows').innerHTML=receiptRows();bindReceiptRows();}else if(kind==='history')showHistory();else render();return;}
+    if(target.dataset.list){handle();const kind=target.dataset.list,s=listState.get(kind);s.page+=Number(target.dataset.delta);if(kind==='students'){$('#student-rows').innerHTML=studentRows(s.rows);bindProfiles();}else if(kind==='receipts'){$('#receipt-rows').innerHTML=receiptRows();bindReceiptRows();}else if(kind==='history')showHistory();else if(kind==='expenses')repaintExpenses();else if(kind==='archives')$('#archive-rows').innerHTML=archiveRows();else render();return;}
     if(target.hasAttribute('data-return-receipts')){handle();financeTab='receipts';navigate('payments');return;}
     if(target.hasAttribute('data-back-active')){handle();studentMode='list';navigate('students');return;}
     if(target.dataset.archiveProfile){handle();profileId=target.dataset.archiveProfile;page='students';render();pageTop();return;}

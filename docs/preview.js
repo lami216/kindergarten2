@@ -78,7 +78,26 @@ function bind(){
  $('#receipt-search')?.addEventListener('input',e=>{receiptSearch=e.target.value;$('#receipt-rows').innerHTML=receiptRows();bindReceiptRows();});
  document.querySelectorAll('[data-receipt]').forEach(b=>b.onclick=()=>openReceipt(+b.dataset.receipt));
  if($('#student-form'))bindStudentForm();
- if($('#payment-student')){const picker=$('#payment-student');picker.value=receiptChild||'';picker.onchange=()=>{receiptChild=(window.LIVE_APP?picker.value:+picker.value)||null;$('#payment-body').innerHTML=receiptChild?paymentBody(students.find(s=>s.id===receiptChild)):'';bindPayment();};$('#payment-search').oninput=e=>{const current=receiptChild;picker.innerHTML=paymentOptions(e.target.value);picker.value=current||'';picker.onchange();};picker.onchange();}
+ if($('#payment-student')){
+  const picker=$('#payment-student');picker.value=receiptChild||'';
+  picker.onchange=()=>{receiptChild=(window.LIVE_APP?picker.value:+picker.value)||null;$('#payment-body').innerHTML=receiptChild?paymentBody(students.find(s=>s.id===receiptChild)):'';bindPayment();};
+  $('#payment-search').oninput=e=>{
+   const current=receiptChild,selected=students.find(s=>s.id===current&&!s.cancelled);
+   picker.innerHTML=paymentOptions(e.target.value);
+   // Filtering options is not a request to replace an existing payment draft.
+   // Keep an unmatched selection out of the result list until an explicit pick.
+   if(current&&selected){
+    if(![...picker.options].some(option=>option.value===String(current))){
+     const option=document.createElement('option');option.value=String(current);
+     option.textContent=selected.name;option.hidden=true;picker.append(option);
+    }
+    picker.value=String(current);
+   }else{
+    picker.value='';if(current)picker.onchange();
+   }
+  };
+  picker.onchange();
+ }
  if($('#expense-form'))bindExpenseForm();
  if($('#department-form'))bindDepartments();
 }
