@@ -3,7 +3,7 @@
 window.FormDrafts = (() => {
   const forms = '#student-form,#expense-form,#department-form,#demo-user-create';
   const initial = new WeakMap();
-  const exits = 'nav [data-page],#demo-logout,#back-students,#open-archive,[data-back-active],[data-go],#home-student,#add-student,[data-profile],[data-archive-profile],[data-person-nav],[data-tool-tab],[data-report-mode],[data-demo-user],[data-record-type],[data-settle],#open-transfer';
+  const exits = 'nav [data-page],#demo-logout,#back-students,[data-student-group],[data-go],#home-student,#add-student,[data-profile],[data-archive-profile],[data-person-nav],[data-tool-tab],[data-report-mode],[data-demo-user],[data-record-type],[data-settle],#open-transfer';
   let pending = null, replay = false;
   const register = () => document.querySelectorAll(forms).forEach(form => {
     if (!initial.has(form)) initial.set(form, formSignature(form));

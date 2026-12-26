@@ -74,6 +74,40 @@ paymentBody=function(s){
     }
     return template.innerHTML;
 };
+const bindCurrentPayment=bindPayment;
+bindPayment=function(){
+    bindCurrentPayment();
+    const form=$('#payment-form'), student=receiptChild;
+    if(!form||!student||!demoCan('receipts','create')||students.find(s=>s.id===student)?.cancelled)return;
+    liveCall('payments.months',{student}).then(months=>{
+        if(!form.isConnected||student!==receiptChild||!months.length||form.elements.period)return;
+        const label=document.createElement('label');
+        label.textContent=I18N.tr('monthlyRelief.paymentTarget');
+        const select=document.createElement('select');
+        select.name='period';
+        select.add(new Option(I18N.tr('monthlyRelief.paymentOldest'),''));
+        const monthsFormat=new Intl.DateTimeFormat(I18N.lang,{
+            calendar:'gregory',year:'numeric',month:'long',timeZone:'UTC',numberingSystem:'latn'
+        });
+        for(const month of months){
+            select.add(new Option(I18N.tr('monthlyRelief.paymentOption',{
+                month:monthsFormat.format(new Date(month.start)),amount:I18N.tr('ui.256481ee805d',{p0:money(month.remaining)})
+            }),String(month.id)));
+        }
+        select.addEventListener('change',()=>{
+            livePreview=null;
+            form.querySelector('#pay-preview').replaceChildren();
+        });
+        label.append(select);
+        form.querySelector('#pay-amount').closest('label').before(label);
+    }).catch(()=>{
+        if(form.isConnected&&student===receiptChild){
+            const warning=document.createElement('p');warning.className='muted';
+            warning.textContent=I18N.tr('monthlyRelief.paymentOptionsFailed');
+            form.querySelector('#pay-preview').before(warning);
+        }
+    });
+};
 const liveStatus=status;
 status=s=>demoCan('receipts')?liveStatus(s):'<span class="muted">—</span>';
 const liveStat=stat;
@@ -203,9 +237,9 @@ async function liveSubmit(form){
         return liveSaved('departments.transfer',{ids:d.getAll('student').map(String),department_id:department.id},form);
     }
     if(form.id==='payment-form'){
-        const amount=$('#pay-amount').value;
-        if(!livePreview||livePreview.student!==receiptChild||livePreview.date!==get('date')||Number(amount)!==Number(livePreview.amount)||!$('#pay-agree')?.checked)throw Error(`${I18N.tr("ui.bdbd3c3fdc57")}`);
-        return liveSaved('payments.create',{student:receiptChild,amount,date:get('date'),confirmed:true,
+        const amount=$('#pay-amount').value,period=Number(get('period'))||null;
+        if(!livePreview||livePreview.student!==receiptChild||livePreview.date!==get('date')||livePreview.period!==period||Number(amount)!==Number(livePreview.amount)||!$('#pay-agree')?.checked)throw Error(`${I18N.tr("ui.bdbd3c3fdc57")}`);
+        return liveSaved('payments.create',{student:receiptChild,amount,date:get('date'),period,confirmed:true,
             revision:livePreview.revision,tariff:livePreview.tariff},form);
     }
     if(form.id==='fee-collect-form'){
@@ -252,13 +286,14 @@ document.addEventListener('click',async event=>{
     const preview=event.target.closest('#payment-preview-button');
     if(!preview)return;
     event.preventDefault();event.stopImmediatePropagation();
-    livePreview=null;const amount=$('#pay-amount').value,student=receiptChild,on=$('#pay-date').value;
-    if(!$('#payment-form').reportValidity())return;
+    livePreview=null;const amount=$('#pay-amount').value,student=receiptChild,on=$('#pay-date').value,form=$('#payment-form');
+    const period=Number(form.elements.period?.value)||null;
+    if(!form.reportValidity())return;
     preview.disabled=true;
     try{
-        const result=await liveCall('payments.preview',{student,amount,date:on});
-        if(student!==receiptChild||amount!==$('#pay-amount')?.value||on!==$('#pay-date')?.value)return;
-        livePreview={...result,student,date:on};
+        const result=await liveCall('payments.preview',{student,amount,date:on,period});
+        if(!form.isConnected||student!==receiptChild||amount!==$('#pay-amount')?.value||on!==$('#pay-date')?.value||period!==(Number(form.elements.period?.value)||null))return;
+        livePreview={...result,student,date:on,period};
         $('#pay-preview').innerHTML=`<div class="payment-preview"><strong>${I18N.tr("ui.cfc87a02b937",{p0:esc(money(result.amount))})}</strong>${result.months.map(m=>`<p>${I18N.tr("ui.cbeb9ac49eea",{p0:esc(m.start),p1:esc(m.end),p2:esc(money(m.allocating))})}</p>`).join('')}<label class="check-row"><input id="pay-agree" type="checkbox"> ${I18N.tr("ui.bc3401d3860f")}</label><button class="primary" id="pay-save" disabled>${I18N.tr("ui.ee20bfe88097")}</button></div>`;
         $('#pay-agree').onchange=e=>$('#pay-save').disabled=!e.target.checked;
     }catch(error){toast(error.message);}finally{preview.disabled=false;}

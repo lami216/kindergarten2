@@ -8,26 +8,6 @@ import ui
 from sections.monthly_payments import money_number
 
 
-def _get_scalar(conn, query, params=()):
-    """Executes a scalar SQL query directly via cursor safely."""
-    try:
-        cur = conn.cursor()
-        cur.execute(query, params)
-        res = cur.fetchone()
-        cur.close()
-        if res is None:
-            return 0
-        if isinstance(res, dict):
-            val = list(res.values())[0]
-        elif isinstance(res, (tuple, list)):
-            val = res[0]
-        else:
-            val = res
-        return val if val is not None else 0
-    except Exception:
-        return 0
-
-
 def render(conn):
     ui.section_header("📊", "الرئيسية", "كل ما تحتاجه لإدارة يومك، في مكان واحد")
     actions = st.columns(3)
@@ -48,7 +28,7 @@ def render(conn):
     st.markdown("##### ملخص الروضة")
     st.caption("إجمالي الحركة المسجلة حتى الآن · تقارير الفترات متاحة من صفحة التقارير")
     with st.container(key="dashboard_summary"):
-        total_students = int(_get_scalar(conn, "SELECT COUNT(*) FROM students WHERE archived_at IS NULL"))
+        total_students = financial["students_count"]
         c1, c2 = st.columns(2)
         ui.kpi(c1, "🎒", "الطلاب الحاليون", total_students, unit="طالب")
         ui.kpi(c2, "💵", "إجمالي المقبوضات", money(financial["total_cash"]), hint=CURRENCY)

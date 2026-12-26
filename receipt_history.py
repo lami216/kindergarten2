@@ -133,7 +133,7 @@ def receipt_impact(conn, receipt_id, *, new_amount=None,
     a preview, NOT a reservation or an accounting event.
     """
     from monthly_finance import (anniversary, receipt_revision, projection,
-                                 amount, CURRENCY, period_due)
+                                 amount, CURRENCY, period_debt_visible)
     data=receipt_detail(conn,receipt_id)
     row=data["receipt"]
     if row["state"]!="active":
@@ -168,7 +168,8 @@ def receipt_impact(conn, receipt_id, *, new_amount=None,
             affected_periods=[receipt_line(i) for i in data['items']],
             new_items=[dict(kind='gilet',label='الجيليه',start=None,price=desired,previously_paid=0,waived=0,amount=desired)])
     with conn.cursor() as c:
-        c.execute("""SELECT status,start_date,departure_on,due_at_period_end,calendar_due_day,calendar_due_from FROM monthly_accounts
+        c.execute("""SELECT status,start_date,departure_on,archived_at,due_at_period_end,calendar_due_day,calendar_due_from,
+                            paused_periods,subscription_paused_on,exempt_from FROM monthly_accounts
                      WHERE student_id=%s""",(student,))
         account=c.fetchone()
         if not account or account["status"]!="regular":
@@ -209,11 +210,21 @@ def receipt_impact(conn, receipt_id, *, new_amount=None,
                 "previously_paid":int(fee["paid"]),"waived":int(fee["waived"]),
                 "amount":owed})
             cash_left-=owed
+    target=row.get('target_period_id')
     index=0
+    if target is not None:
+        from month_payment import validate_balance
+        month=next((p for p in periods.values() if p['period_id']==target),None)
+        validate_balance(month,cash_left)
+        index=month['period_no']
+    skipped=set(account['paused_periods'])
     while cash_left:
         if index>=1200: raise ValueError("التخصيص يتجاوز الحد المسموح.")
         p=periods.get(index)
         if p is None:
+            if index in skipped:
+                index+=1
+                continue
             if account["departure_on"]:
                 raise ValueError("لا يمكن إضافة أشهر بعد مغادرة الطفل.")
             if not tariff: raise ValueError("رسوم الشهور غير مضبوطة.")
@@ -233,7 +244,6 @@ def receipt_impact(conn, receipt_id, *, new_amount=None,
     if sum(x["amount"] for x in prospective)!=desired:
         raise ValueError("التخصيص المصحح لا يطابق المبلغ.")
     current=projection(conn,student,materialize=False)
-    cutoff=min(today(),account["departure_on"]) if account["departure_on"] else today()
     # The original receipt was valid and recognized before replacement.
     original_due_coverage=0
     for item in data['items']:
@@ -245,10 +255,10 @@ def receipt_impact(conn, receipt_id, *, new_amount=None,
             raise ValueError('الشهر المرتبط بالوصل غير موجود؛ يلزم تدقيق الحساب.')
         # Receipt descriptions stay frozen. Its present debt impact follows
         # the live target period, including an audited anchor correction.
-        if period_due(account,live_period,today())<=cutoff:
+        if period_debt_visible(account,live_period,today()):
             original_due_coverage+=int(item['amount'])
     corrected_due_coverage=sum(x["amount"] for x in prospective
-        if x["kind"]!="month" or period_due(account,x,today())<=cutoff)
+        if x["kind"]!="month" or period_debt_visible(account,x,today()))
     projected_due=(int(current["due_now"])+original_due_coverage-
                    corrected_due_coverage) if current else None
     return {"revision":receipt_revision(conn,student),"receipt":data,

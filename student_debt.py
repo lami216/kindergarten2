@@ -13,7 +13,7 @@ def _actor(actor):
     return str(actor).strip()[:100]
 
 
-def _debt(c, student, when, *, policy_as_of=None):
+def _debt(c, student, day):
     """Caller holds account row lock; a past obligation is not a future bill."""
     c.execute("""SELECT f.fee_id AS ident,NULL::bigint AS period_id,
               f.kind AS kind,f.price,
@@ -32,8 +32,8 @@ def _debt(c, student, when, *, policy_as_of=None):
            COALESCE((SELECT SUM(w.amount) FROM monthly_waivers w
              WHERE w.period_id=p.period_id),0) AS waived
            FROM monthly_periods p JOIN monthly_accounts m USING(student_id)
-           WHERE p.student_id=%(student)s AND """+F.due_sql('m','p','%(policy_as_of)s')+"""<=%(cutoff)s
-           ORDER BY p.period_no""",dict(student=student,cutoff=when,policy_as_of=policy_as_of or when))
+           WHERE p.student_id=%(student)s AND """+F.period_debt_sql('m','p','%(day)s')+"""
+           ORDER BY p.period_no""",dict(student=student,day=day))
     periods=[dict(x) for x in c.fetchall()]
     return [dict(x,remaining=int(x["price"])-int(x["paid"])-int(x["waived"]))
             for x in fees+periods]
@@ -42,12 +42,8 @@ def _debt(c, student, when, *, policy_as_of=None):
 def current_debt(c, student, account, *, as_of=None):
     """Read issued debt for every status; only regular accounts issue new months."""
     day=as_of or F.today()
-    policy_day=day
     F._due_started(c,student,account,as_of=day)
-    for boundary in (account.get('departure_on'),
-                     account.get('exempt_from') if account['status']=='exempt' else None):
-        if boundary: day=min(day,boundary)
-    return _debt(c,student,day,policy_as_of=policy_day)
+    return _debt(c,student,day)
 
 
 def waiver_preview(conn, student, *, as_of=None):
@@ -56,7 +52,7 @@ def waiver_preview(conn, student, *, as_of=None):
     return result
 
 
-def waive_in_transaction(c, student, rows, *, actor, reason, token, fingerprint, day):
+def waive_in_transaction(c, student, rows, *, actor, reason, token, fingerprint, day, scope=None):
     """Caller owns the canonical account lock and transaction; never records cash."""
     total=sum(max(0,r["remaining"]) for r in rows)
     if not total:return 0
@@ -73,14 +69,21 @@ def waive_in_transaction(c, student, rows, *, actor, reason, token, fingerprint,
         before={"price":int(row["price"]),"paid":int(row["paid"]),
                 "previous_waived":int(row["waived"]),"remaining":due}
         after={**before,"new_waived":int(row["waived"])+due,"remaining":0}
+        if scope:
+            after['scope']=scope
         c.execute("""INSERT INTO monthly_waivers
            (student_id,fee_id,period_id,amount,effective_on,request_token,
             request_hash,actor,reason,before_state,after_state)
            VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s::jsonb,%s::jsonb)""",
            (student,row["ident"],row["period_id"],due,day,item_token,fingerprint,
             actor,reason,json.dumps(before),json.dumps(after)))
-    F._audit(c,student,None,"debt_waived_non_cash",actor,
-             {"gross_due":total},{"waived":total,"cash":0},reason)
+    if scope == 'subscription_month':
+        F._audit(c,student,None,'subscription_months_waived',actor,
+                 {'gross_due':total,'months':rows},
+                 {'month_ids':[row['period_id'] for row in rows],'waived':total,'cash':0},reason)
+    else:
+        F._audit(c,student,None,"debt_waived_non_cash",actor,
+                 {"gross_due":total},{"waived":total,"cash":0},reason)
     return total
 
 

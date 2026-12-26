@@ -83,7 +83,9 @@ def render(conn):
         </div>
         """, unsafe_allow_html=True)
 
-        raw_students = _get_scalar(conn, "SELECT COUNT(*) FROM students WHERE archived_at IS NULL")
+        from monthly_finance import STUDENT_ENROLLMENT_SQL
+        raw_students = _get_scalar(conn, "SELECT COUNT(*) FROM students s LEFT JOIN monthly_accounts a USING(student_id)"
+                                   " WHERE (" + STUDENT_ENROLLMENT_SQL + ")='active'")
         try:
             students_count = int(raw_students)
         except (ValueError, TypeError):

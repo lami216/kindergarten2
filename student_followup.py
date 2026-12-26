@@ -84,18 +84,16 @@ def account_item(projection, day, reminder_day=10, tuition=0, previous_policies=
     correction and cancellation use the official projection, with no new cash
     entry, early collection or alternate balance calculation.
     """
-    from billing_schedule import period_due
+    from monthly_finance import period_debt_visible, period_due
     account = projection['account']
     if account.get('archived_at') or account['start_date'] > day or int(projection['due_now']) <= 0:
         return None
-    cutoff = min(day, account.get('departure_on') or day,
-                 (account.get('exempt_from') or day) if account['status'] == 'exempt' else day)
     monthly_due = []
     for period in projection['periods']:
         remaining = _remaining(period)
         if remaining:
             due = period_due(account, period, day)
-            if due <= cutoff:
+            if period_debt_visible(account, period, day):
                 monthly_due.append(dict(due_date=due, start=period['start'], end=period['end'], remaining=remaining))
     fees_due = sum(_remaining(fee) for fee in projection['fees'].values())
     due_dates = [p['due_date'] for p in monthly_due]
@@ -110,7 +108,7 @@ def account_item(projection, day, reminder_day=10, tuition=0, previous_policies=
                 due_periods=monthly_due, due_fees=fees_due, earliest_due=earliest,
                 overdue_count=len(monthly_due), upcoming=None,
                 last_paid_month=max(fully_paid) if fully_paid else None,
-                reminder_on=earliest, status='due')
+                reminder_on=earliest, status='due', paused=bool(account.get('departure_on')))
 
 
 def read(conn):

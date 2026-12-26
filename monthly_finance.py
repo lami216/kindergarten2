@@ -16,6 +16,12 @@ from billing_schedule import period_due, period_due_date, due_sql
 MAX_AMOUNT = 1_000_000_000
 BUSINESS_TZ = ZoneInfo("Africa/Nouakchott")
 CURRENCY = "أوقية قديمة"
+# Roster queries alias students to s and monthly_accounts to a. Restoring a
+# file for review keeps its departure cutoff until the subscription resumes.
+STUDENT_ENROLLMENT_SQL = """CASE
+    WHEN s.archived_at IS NOT NULL THEN 'archived'
+    WHEN a.archived_at IS NULL AND a.departure_on IS NOT NULL THEN 'paused'
+    ELSE 'active' END"""
 
 
 def today():
@@ -37,6 +43,49 @@ def anniversary(anchor, offset):
     year, zero_month = divmod(index, 12)
     month = zero_month + 1
     return date(year, month, min(anchor.day, calendar.monthrange(year, month)[1]))
+
+
+def period_available(account, start):
+    """An explicit pause still allows settlement of months already attended."""
+    paused_on = account.get('subscription_paused_on')
+    return not paused_on or start.replace(day=1) <= paused_on.replace(day=1)
+
+
+def period_collectible(account, start):
+    """An issued month eligible for a new payment, including during a pause."""
+    if account.get('archived_at') or account['status'] != 'regular':
+        return False
+    if account.get('subscription_paused_on'):
+        return period_available(account, start)
+    review_cutoff = account.get('departure_on')
+    return review_cutoff is None or start <= review_cutoff
+
+
+def period_debt_visible(account, period, day):
+    cutoff = day
+    # Issued months can mature during a live pause. An archive freezes that
+    # maturity at closure until the profile is restored for debt review.
+    if account.get('subscription_paused_on'):
+        if account.get('archived_at'):
+            cutoff = min(day, account['archived_at'].astimezone(BUSINESS_TZ).date())
+    elif account.get('departure_on'):
+        cutoff = min(day, account['departure_on'])
+    if account['status'] == 'exempt' and account.get('exempt_from'):
+        cutoff = min(cutoff, account['exempt_from'])
+    return (period_available(account, period.get('start', period.get('starts')))
+            and period_due(account, period, day) <= cutoff)
+
+
+def period_debt_sql(account='a', period='p', day='%(day)s'):
+    """Equivalent of period_debt_visible for shared ledger aggregates."""
+    deadline = due_sql(account, period, day)
+    return f'''({deadline} <= LEAST(({day})::date,
+        CASE WHEN {account}.subscription_paused_on IS NULL
+             THEN COALESCE({account}.departure_on,({day})::date)
+             ELSE COALESCE(({account}.archived_at AT TIME ZONE 'Africa/Nouakchott')::date,({day})::date) END,
+        CASE WHEN {account}.status='exempt' THEN COALESCE({account}.exempt_from,({day})::date)
+             ELSE ({day})::date END) AND ({account}.subscription_paused_on IS NULL
+        OR date_trunc('month',{period}.starts) <= date_trunc('month',{account}.subscription_paused_on)))'''
 
 
 def _hash(obj):
@@ -477,10 +526,13 @@ def _due_started(c, student, account, as_of=None):
     if as_of < anchor:
         return
     settings = _tariffs(c)
+    skipped = set(account.get('paused_periods') or ())
     for i in range(0,1200):
         start = anniversary(anchor,i)
         if start > as_of:
             break
+        if i in skipped:
+            continue
         end = anniversary(anchor,i+1)
         c.execute("""INSERT INTO monthly_periods(student_id,period_no,starts,ends,price)
                      VALUES(%s,%s,%s,%s,%s) ON CONFLICT(student_id,period_no) DO NOTHING""",
@@ -516,12 +568,12 @@ def _fund_fee(c, receipt, student, kind, budget):
     return budget-due
 
 
-def _fund_months(c, receipt, account, money, *, as_of=None):
+def _fund_months(c, receipt, account, money, *, as_of=None, historical=False):
     student = account["student_id"]
     if not money:
         return
     _due_started(c,student,account,as_of=as_of)
-    c.execute("""SELECT p.period_id,p.period_no,p.price,
+    c.execute("""SELECT p.period_id,p.period_no,p.starts,p.price,
         COALESCE(SUM(a.amount) FILTER(WHERE a.active),0) AS paid,
         COALESCE((SELECT SUM(w.amount) FROM monthly_waivers w
                   WHERE w.period_id=p.period_id),0) AS waived
@@ -530,13 +582,17 @@ def _fund_months(c, receipt, account, money, *, as_of=None):
     rows = {row["period_no"]:row for row in c.fetchall()}
     settings = _tariffs(c)
     anchor = account["start_date"]
+    skipped = set(account.get('paused_periods') or ())
     index = 0
     while money:
         if index >= 1200:
             raise ValueError("عدد الفترات يتجاوز الحد المسموح.")
         row = rows.get(index)
-        if row is None and account.get("departure_on"):
-            raise ValueError("الحساب مؤرشف؛ لا تُنشأ شهور جديدة بعد المغادرة.")
+        if row is None and index in skipped:
+            index += 1
+            continue
+        if account.get('departure_on') and (row is None or not historical and not period_collectible(account,row['starts'])):
+            raise ValueError("الاشتراك متوقف؛ يمكن تسديد الأشهر التي بدأت قبل الإيقاف فقط.")
         if row is None:
             c.execute("""INSERT INTO monthly_periods(student_id,period_no,starts,ends,price)
                 VALUES(%s,%s,%s,%s,%s) RETURNING period_id""",
@@ -557,7 +613,7 @@ def _fund_months(c, receipt, account, money, *, as_of=None):
 
 def _issue(c, account, cash, payer, actor, token, fingerprint,
            selected_registration=False, selected_gilet=False,
-           *, as_of=None, schedule_as_of=None, corrects_id=None):
+           *, as_of=None, schedule_as_of=None, corrects_id=None, target_period=None):
     import record_history
     record_history.context(c,actor,'تصحيح وصل' if corrects_id else 'قبض دفعة')
     amount(cash)
@@ -573,16 +629,20 @@ def _issue(c, account, cash, payer, actor, token, fingerprint,
     account=_lock(c,account['student_id'],for_payment=corrects_id is None)
     day = as_of or today()
     c.execute("""INSERT INTO monthly_receipts
-      (student_id,amount,received_on,payer,request_token,request_hash,created_by,corrects_id)
-      VALUES(%s,%s,%s,%s,%s,%s,%s,%s) RETURNING receipt_id""",
-      (account["student_id"],cash,day,payer,str(token),fingerprint,_actor(actor),corrects_id))
+      (student_id,amount,received_on,payer,request_token,request_hash,created_by,corrects_id,target_period_id)
+      VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING receipt_id""",
+      (account["student_id"],cash,day,payer,str(token),fingerprint,_actor(actor),corrects_id,target_period))
     receipt = c.fetchone()["receipt_id"]
     remain = cash
     if selected_registration:
         remain = _fund_fee(c,receipt,account["student_id"],"registration",remain)
     if selected_gilet:
         remain = _fund_fee(c,receipt,account["student_id"],"gilet",remain)
-    _fund_months(c,receipt,account,remain,as_of=schedule_as_of or day)
+    if target_period is None:
+        _fund_months(c,receipt,account,remain,as_of=schedule_as_of or day,historical=corrects_id is not None)
+    else:
+        from month_payment import allocate
+        allocate(c,receipt,account,target_period,remain,historical=corrects_id is not None)
     c.execute("SELECT COALESCE(SUM(amount),0) AS total FROM monthly_allocations WHERE receipt_id=%s AND active",
               (receipt,))
     if int(c.fetchone()["total"]) != cash:
@@ -679,8 +739,9 @@ def payment_preview(conn, student, cash):
     """
     cash=amount(cash)
     with conn.cursor() as c:
-        c.execute("""SELECT student_id,status,start_date,departure_on,archived_at
-                     FROM monthly_accounts WHERE student_id=%s""",(student,))
+        c.execute("""SELECT student_id,status,start_date,departure_on,archived_at,
+                            paused_periods,subscription_paused_on
+                     FROM monthly_accounts WHERE student_id=%s FOR UPDATE""",(student,))
         account=c.fetchone()
         if not account: raise ValueError("يجب تهيئة الحساب أولاً.")
         if account["status"]!="regular": raise ValueError("الطفل معفى بالكامل.")
@@ -697,15 +758,20 @@ def payment_preview(conn, student, cash):
                 WHERE p.student_id=%s GROUP BY p.period_id ORDER BY p.period_no""",
                   (student,))
         rows={r["period_no"]:dict(r) for r in c.fetchall()}
-    revision=receipt_revision(conn,student)
+        revision=receipt_revision(conn,student)
+    skipped=set(account.get('paused_periods') or ())
     index=0
     left=cash
     result=[]
     while left:
         if index>=1200: raise ValueError("تجاوزت المعاينة الحد المسموح للأشهر.")
         row=rows.get(index)
+        if row is None and index in skipped:
+            index+=1
+            continue
+        if account['departure_on'] and (row is None or not period_collectible(account,row['starts'])):
+            raise ValueError("الاشتراك متوقف؛ يمكن تسديد الأشهر التي بدأت قبل الإيقاف فقط.")
         if row is None:
-            if account["departure_on"]: raise ValueError("لا شهور جديدة بعد أرشفة الطفل.")
             starts=anniversary(account["start_date"],index)
             row={"period_no":index,"starts":starts,
                  "ends":anniversary(account["start_date"],index+1),
@@ -722,12 +788,16 @@ def payment_preview(conn, student, cash):
     return {"amount":cash,"revision":revision,"tariff":int(tariff["tuition"]),"months":result}
 
 
-def take_payment(student, cash, *, payer="", token=None, actor="مديرة الروضة", as_of=None, expected_revision=None, expected_tariff=None):
+def take_payment(student, cash, *, payer="", token=None, actor="مديرة الروضة", as_of=None,
+                 expected_revision=None, expected_tariff=None, target_period=None):
     actor=_actor(actor)
     cash=amount(cash)
     token=str(token or uuid.uuid4())
     fingerprint={"student":student,"amount":cash,"payer":payer.strip(),"kind":"monthly"}
     if as_of is not None: fingerprint['received_on']=str(as_of)
+    if target_period is not None:
+        from month_payment import period_id
+        fingerprint['target_period']=period_id(target_period)
     fp=_hash(fingerprint)
     connection=db.new_transaction_connection()
     try:
@@ -743,7 +813,7 @@ def take_payment(student, cash, *, payer="", token=None, actor="مديرة ال�
                       "JOIN students s ON s.father_id=p.father_id WHERE s.student_id=%s",(student,))
             contact=c.fetchone()
             payer_name=payer.strip() or (contact["name"] if contact else "ولي الأمر")
-            rid,new=_issue(c,account,cash,payer_name,actor,token,fp,as_of=as_of)
+            rid,new=_issue(c,account,cash,payer_name,actor,token,fp,as_of=as_of,target_period=target_period)
         connection.commit()
         return rid,new
     except Exception:
@@ -909,7 +979,7 @@ def correct_receipt(receipt_id, new_amount, reason, *, actor="مديرة الر�
                 new_id,_=_issue(c,account,new_amount,correct_payer,actor,token,fp,
                      selected_registration="registration" in kinds,
                      selected_gilet="gilet" in kinds,
-                     as_of=correct_date,corrects_id=receipt_id)
+                     as_of=correct_date,corrects_id=receipt_id,target_period=old.get('target_period_id'))
             c.execute("""SELECT allocation_id,fee_id,period_id,amount
                          FROM monthly_allocations WHERE receipt_id=%s AND active
                          ORDER BY allocation_id""",(new_id,))
@@ -1001,22 +1071,25 @@ def _project_account(account, fees, periods, receipts, day):
             break
         contiguous+=1
     charge_active = day >= account["start_date"]
-    cutoff = min(day, account["departure_on"]) if account.get("departure_on") else day
-    if account['status']=='exempt' and account.get('exempt_from'):
-        cutoff=min(cutoff,account['exempt_from'])
     currently_due=sum(max(0,p["price"]-p["paid"]-p.get("waived",0)) for p in periods
-                      if p['due_date']<=cutoff and charge_active)
+                      if charge_active and period_debt_visible(account,p,day))
     if charge_active:
         currently_due+=sum(max(0,r["price"]-r["paid"]-r.get("waived",0)-r.get("cancelled",0)) for r in fees.values())
-    not_yet_due=sum(max(0,p["price"]-p["paid"]-p.get("waived",0)) for p in periods if p['due_date']>cutoff)
-    unpaid=next((p for p in periods if p["paid"]+p.get("waived",0)<p["price"]),None)
-    next_start=(unpaid["start"] if unpaid else anniversary(account["start_date"],contiguous))
+    not_yet_due=sum(max(0,p["price"]-p["paid"]-p.get("waived",0)) for p in periods
+                    if period_available(account,p['start']) and not period_debt_visible(account,p,day))
+    unpaid=next((p for p in periods if period_available(account,p['start']) and
+                 p["paid"]+p.get("waived",0)<p["price"]),None)
+    next_index=periods[-1]['no']+1 if periods else 0
+    skipped=set(account.get('paused_periods') or ())
+    while next_index in skipped:
+        next_index+=1
+    next_start=unpaid['start'] if unpaid else anniversary(account['start_date'],next_index)
     return {"account":dict(account),"fees":fees,"periods":periods,"receipts":receipts,
             "paid_periods":paid_count,"paid_through":(anniversary(account["start_date"],contiguous)-timedelta(days=1)
                  if contiguous else None),"due_now":currently_due,
             "future_partial":not_yet_due,"next_unpaid":next_start,
             "next_due":unpaid['due_date'] if unpaid else period_due_date(account,
-                anniversary(account['start_date'],contiguous),anniversary(account['start_date'],contiguous+1),day),
+                next_start,anniversary(account['start_date'],next_index+1),day),
             "exempt":account["status"]=="exempt",
              "cash_paid":sum(int(r["amount"]) for r in receipts
                              if r["state"]=="active" and r["received_on"]<=day),
@@ -1184,6 +1257,7 @@ def _ensure_all_started(as_of):
                             (extract(year FROM %s::date)::int-extract(year FROM a.start_date)::int)*12
                             +extract(month FROM %s::date)::int-extract(month FROM a.start_date)::int))) n
                     WHERE a.status='regular' AND a.start_date<=%s
+                        AND NOT (n=ANY(a.paused_periods))
                         AND (a.start_date+make_interval(months=>n))::date
                             <=LEAST(%s::date,COALESCE(a.departure_on,%s::date))
                     ON CONFLICT(student_id,period_no) DO NOTHING""",
@@ -1207,9 +1281,7 @@ def _total_due(conn, day):
             UNION ALL
             SELECT 'period',p.period_id,p.price
             FROM monthly_periods p JOIN monthly_accounts a USING(student_id)
-            WHERE a.start_date<=%(day)s AND """+due_sql()+"""<=LEAST(%(day)s,
-                COALESCE(a.departure_on,%(day)s),
-                CASE WHEN a.status='exempt' THEN COALESCE(a.exempt_from,%(day)s) ELSE %(day)s END)
+            WHERE a.start_date<=%(day)s AND """+period_debt_sql()+"""
         ), paid AS (
             SELECT CASE WHEN fee_id IS NOT NULL THEN 'fee' ELSE 'period' END AS kind,
                 COALESCE(fee_id,period_id) AS id,SUM(x.amount) AS amount
@@ -1282,21 +1354,26 @@ def financial_report(conn, start, end, *, materialize=True, _current_roster=Fals
         if _current_roster:
             # Count current children and their registration categories together.
             # Their current status does not remove earlier cash receipts.
-            c.execute(completed_fees + """
-                SELECT COUNT(*) FILTER(WHERE s.archived_at IS NULL) AS students_count,
-                       COUNT(*) FILTER(WHERE s.archived_at IS NOT NULL) AS archived_students,
-                       COUNT(*) FILTER(WHERE s.archived_at IS NULL AND a.archived_at IS NULL
-                           AND a.status='regular' AND p.student_id IS NOT NULL) AS registration_children,
-                       COUNT(*) FILTER(WHERE s.archived_at IS NULL AND a.archived_at IS NULL
-                           AND a.status='exempt') AS exempt_children,
+            c.execute(completed_fees + """, roster AS (
+                    SELECT s.student_id, a.archived_at AS account_archived_at, a.status AS fee_status,
+                        """ + STUDENT_ENROLLMENT_SQL + """ AS enrollment_status
+                    FROM students s LEFT JOIN monthly_accounts a USING(student_id)
+                )
+                SELECT COUNT(*) FILTER(WHERE s.enrollment_status='active') AS students_count,
+                       COUNT(*) FILTER(WHERE s.enrollment_status='paused') AS paused_students,
+                       COUNT(*) FILTER(WHERE s.enrollment_status='archived') AS archived_students,
+                       COUNT(*) FILTER(WHERE s.enrollment_status='active' AND s.account_archived_at IS NULL
+                           AND s.fee_status='regular' AND p.student_id IS NOT NULL) AS registration_children,
+                       COUNT(*) FILTER(WHERE s.enrollment_status='active' AND s.account_archived_at IS NULL
+                           AND s.fee_status='exempt') AS exempt_children,
                        (SELECT COUNT(DISTINCT student_id) FROM completed_fees
                            WHERE kind='gilet') AS gilet_count
-                FROM students s LEFT JOIN monthly_accounts a USING(student_id)
+                FROM roster s
                 LEFT JOIN completed_fees p ON p.student_id=s.student_id AND p.kind='registration'""",
                 (end, start, end))
             result = c.fetchone()
             counts = {'registration': result['registration_children'], 'gilet': result['gilet_count']}
-            roster_counts = {key: result[key] for key in ('students_count', 'archived_students', 'exempt_children')}
+            roster_counts = {key: result[key] for key in ('students_count', 'paused_students', 'archived_students', 'exempt_children')}
         else:
             c.execute(completed_fees + """
                 SELECT kind,COUNT(DISTINCT student_id) AS n FROM completed_fees GROUP BY kind""",

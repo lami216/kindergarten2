@@ -52,8 +52,9 @@ CONTENT_TYPES = {'.css':'text/css','.js':'text/javascript','.jpg':'image/jpeg','
 def index_html():
     html = (DESIGN_ROOT/'index.html').read_text(encoding='utf-8')
     html = html.replace('<script src="preview.js">','<script src="/live/runtime.js"></script>\n<script src="preview.js">')
+    html = html.replace('</head>', '<link rel="stylesheet" href="/live/student-monthly-relief.css"></head>')
     html=html.replace('</head>','<link rel="stylesheet" href="/live/workspace.css"><link rel="stylesheet" href="/live/people.css"><link rel="stylesheet" href="/live/reports.css"><link rel="stylesheet" href="/live/teacher-payroll.css"><link rel="stylesheet" href="/live/student-followup.css"><link rel="stylesheet" href="/live/home-attendance.css"><link rel="stylesheet" href="/live/attendance-overview.css"></head>')
-    return html.replace('</body>','<script src="/live/bridge.js"></script>\n<script src="/live/workspace.js"></script>\n<script src="/live/people.js"></script>\n<script src="/live/attendance-session.js"></script>\n<script src="/live/reports.js"></script>\n<script src="/live/subscriptions.js"></script>\n<script src="/live/gilet-exemption.js"></script>\n<script src="/live/mixed-gilet.js"></script>\n<script src="/live/teacher-payroll.js"></script>\n<script src="/live/student-followup.js"></script>\n<script src="/live/home-attendance.js"></script>\n<script src="/live/attendance-overview.js"></script>\n<script src="/live/session-recovery.js"></script>\n</body>')
+    return html.replace('</body>','<script src="/live/bridge.js"></script>\n<script src="/live/workspace.js"></script>\n<script src="/live/people.js"></script>\n<script src="/live/attendance-session.js"></script>\n<script src="/live/reports.js"></script>\n<script src="/live/subscriptions.js"></script>\n<script src="/live/gilet-exemption.js"></script>\n<script src="/live/mixed-gilet.js"></script>\n<script src="/live/teacher-payroll.js"></script>\n<script src="/live/student-followup.js"></script>\n<script src="/live/home-attendance.js"></script>\n<script src="/live/attendance-overview.js"></script>\n<script src="/live/student-monthly-relief.js"></script>\n<script src="/live/session-recovery.js"></script>\n</body>')
 
 
 def json_ready(value):
@@ -143,6 +144,7 @@ def snapshot(conn, profile):
     if visible:
         from subscription_dates import registration_sql,profile_summary
         children=rows(conn,'''SELECT s.*,p.father_name,p.father_mobile,p.mother_name,p.mother_mobile,'''+registration_sql()+''' AS registered_on,
+            '''+F.STUDENT_ENROLLMENT_SQL+''' AS enrollment_status,
             d.name AS department_name FROM students s LEFT JOIN parents p USING(father_id)
             LEFT JOIN monthly_accounts a USING(student_id)
             LEFT JOIN student_departments sd USING(student_id)
@@ -155,9 +157,10 @@ def snapshot(conn, profile):
                 'fatherName':s['father_name'] or '', 'fatherPhone':s['father_mobile'] or '',
                 'motherName':s['mother_name'] or '', 'motherPhone':s['mother_mobile'] or '',
                 'class':s['department_name'] or '', 'cancelled':bool(s['archived_at']),
+                'enrollment_status':s['enrollment_status'],
                 'registration':0,'gilet':0,'exempt':False,'account':None}
             if A.can('students.view'):
-                raw={k:v for k,v in s.items() if k not in ('father_name','father_mobile','mother_name','mother_mobile','department_name','registered_on')}
+                raw={k:v for k,v in s.items() if k not in ('father_name','father_mobile','mother_name','mother_mobile','department_name','registered_on','enrollment_status')}
                 child['registered_on']=s['registered_on']
                 if not s['archived_at'] and s['student_id'] in subscription_edits:
                     child['subscription_edit']=subscription_edits[s['student_id']]
@@ -177,6 +180,9 @@ def snapshot(conn, profile):
                     child['account']={'paid':p['cash_paid'],'due':p['due_now'],'full':p['paid_periods'],
                         **profile_summary(p),
                         'monthPaid':sum(x['paid'] for x in p['periods']),
+                        'monthly_collectible':not child['cancelled'] and any(
+                            x['price']>x['paid']+x.get('waived',0) and F.period_collectible(p['account'],x['start'])
+                            for x in p['periods']),
                         'registration_due':max(0,p['fees'].get('registration',{}).get('price',0)-p['fees'].get('registration',{}).get('paid',0)-p['fees'].get('registration',{}).get('waived',0)),
                         'gilet_due':max(0,p['fees'].get('gilet',{}).get('price',0)-p['fees'].get('gilet',{}).get('paid',0)-p['fees'].get('gilet',{}).get('waived',0)-p['fees'].get('gilet',{}).get('cancelled',0)),
                         'gilet_cancelled':bool(p['fees'].get('gilet',{}).get('cancelled'))}
@@ -301,6 +307,16 @@ def edit_student(conn, data, actor):
 
 def mutate(conn, operation, data, profile):
     actor=profile['username']
+    if operation in ('student.monthly-relief.read','student.monthly-relief.update'):
+        import monthly_relief
+        student=text(data,'id',20,True)
+        if operation=='student.monthly-relief.read':
+            return monthly_relief.summary(student)
+        if data.get('confirmed') is not True:
+            raise ValueError('أكد التغيير أولًا.')
+        return monthly_relief.apply(student,action=text(data,'action',12,True),
+            period_ids=data.get('period_ids',[]),expected_revision=text(data,'revision',64,True),
+            actor=actor,reason=text(data,'reason',2000,True))
     if operation=='followup.settings':
         import followup_settings
         return followup_settings.save(conn,data)
@@ -475,15 +491,23 @@ def mutate(conn, operation, data, profile):
         ids=data.get('ids')
         if not isinstance(ids,list) or not ids or len(ids)>1000 or not all(isinstance(x,str) and len(x)<=20 for x in ids): raise ValueError('اختر الأطفال المطلوب نقلهم.')
         return {'changed':departments.transfer(ids,data.get('department_id'),actor=actor)}
-    if operation=='payments.preview':
+    if operation in ('payments.months','payments.preview'):
+        from month_payment import options, preview
         require(conn,'payments.create')
+        student=text(data,'student',20,True)
+        if operation=='payments.months':
+            return options(conn,student)
         cash_date(data)
-        return F.payment_preview(conn,text(data,'student',20,True),whole_amount(data.get('amount')))
+        amount=whole_amount(data.get('amount'))
+        if data.get('period') is not None:
+            return preview(conn,student,data['period'],amount)
+        return F.payment_preview(conn,student,amount)
     if operation=='payments.create':
         if data.get('confirmed') is not True: raise ValueError('أكد قبض المبلغ بعد مراجعة المعاينة.')
         if type(data.get('revision')) is not int or type(data.get('tariff')) is not int: raise ValueError('أعد معاينة توزيع المبلغ.')
         receipt,created=F.take_payment(text(data,'student',20,True),whole_amount(data.get('amount')),payer=text(data,'payer'),
-            token=request_token(data),actor=actor,as_of=cash_date(data),expected_revision=data['revision'],expected_tariff=data['tariff'])
+            token=request_token(data),actor=actor,as_of=cash_date(data),expected_revision=data['revision'],expected_tariff=data['tariff'],
+            target_period=data.get('period'))
         return {'id':receipt,'created':created}
     if operation=='fees.collect':
         import student_debt as D
@@ -728,7 +752,7 @@ def make_app(dsn, public_origin, *, management=False, trusted_proxies=()):
     async def bridge(request): return Response((LIVE_ROOT/'bridge.js').read_bytes(),media_type='text/javascript')
     async def workspace_asset(request):
         name=request.path_params['name']
-        if name not in ('workspace.js','workspace.css','people.js','people.css','attendance-session.js','reports.js','reports.css','subscriptions.js','gilet-exemption.js','mixed-gilet.js','teacher-payroll.js','teacher-payroll.css','student-followup.js','student-followup.css','home-attendance.js','home-attendance.css','attendance-overview.js','attendance-overview.css','session-recovery.js'):return Response(status_code=404)
+        if name not in ('workspace.js','workspace.css','people.js','people.css','attendance-session.js','reports.js','reports.css','subscriptions.js','gilet-exemption.js','mixed-gilet.js','teacher-payroll.js','teacher-payroll.css','student-followup.js','student-followup.css','home-attendance.js','home-attendance.css','attendance-overview.js','attendance-overview.css','session-recovery.js','student-monthly-relief.js','student-monthly-relief.css'):return Response(status_code=404)
         return Response((LIVE_ROOT/name).read_bytes(),media_type='text/javascript' if name.endswith('.js') else 'text/css')
     async def catalog_asset(request):
         return Response('window.APP_MESSAGES='+json.dumps(L.CATALOG,ensure_ascii=False)+';',media_type='text/javascript')
