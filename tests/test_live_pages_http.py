@@ -132,6 +132,89 @@ def test_http_committed_intake_idempotence_and_real_snapshot(browser):
         assert c.fetchone()['actor']=='owner'
 
 
+def test_http_selected_tuition_month_survives_correction_and_reopens_on_cancellation(browser, monkeypatch):
+    from datetime import date
+    import monthly_finance as F
+    import receipt_history
+
+    monkeypatch.setattr(F,'today',lambda:date(2026,12,18))
+    monkeypatch.setattr(receipt_history,'today',F.today)
+    client,conn=browser
+    owner=login(client)
+    added=post(client,owner,'students.create',intake(start_date='2026-10-15'))
+    assert added.status_code==200,added.text
+    student=added.json()['id']
+    months=post(client,owner,'payments.months',{'student':student}).json()
+    assert [month['start'] for month in months]==['2026-10-15','2026-11-15','2026-12-15']
+    target=months[-1]['id']
+    payload=dict(student=student,period=target,amount='1000',date='2026-12-18')
+    rejected=post(client,owner,'payments.preview',{**payload,'amount':'3001'})
+    assert rejected.status_code==422,rejected.text
+    quote=post(client,owner,'payments.preview',payload)
+    assert quote.status_code==200,quote.text
+    assert [m['start'] for m in quote.json()['months']]==['2026-12-15']
+    data=dict(payload,confirmed=True,revision=quote.json()['revision'],tariff=quote.json()['tariff'],request_token=str(uuid.uuid4()))
+    paid=post(client,owner,'payments.create',data)
+    assert paid.status_code==200,paid.text
+    assert post(client,owner,'payments.create',{**data,'request_token':str(uuid.uuid4())}).status_code==422
+    receipt=paid.json()['id']
+    impact=receipt_history.receipt_impact(conn,receipt,new_amount=800)
+    assert [(item['start'],item['amount']) for item in impact['new_items']]==[(date(2026,12,15),800)]
+    revision=F.receipt_revision(conn,student)
+    changed=post(client,owner,'records.change',dict(type='receipts',id=receipt,mode='edit',
+        reason='تصحيح التاريخ فقط',confirmed=True,revision=revision,request_token=str(uuid.uuid4()),
+        values=dict(amount='1000',date='2026-12-17')))
+    assert changed.status_code==200,changed.text
+    replacement=changed.json()['id']
+    with conn.cursor() as cursor:
+        cursor.execute('SELECT period_id,amount FROM monthly_allocations WHERE receipt_id=%s AND active',(replacement,))
+        assert cursor.fetchall()==[{'period_id':target,'amount':1000}]
+    after=post(client,owner,'payments.months',{'student':student}).json()
+    assert {m['id']:m['remaining'] for m in after}=={months[0]['id']:3000,months[1]['id']:3000,target:2000}
+    cancelled=post(client,owner,'records.change',dict(type='receipts',id=replacement,mode='cancel',
+        reason='إلغاء الدفعة التجريبية',confirmed=True,revision=F.receipt_revision(conn,student),request_token=str(uuid.uuid4())))
+    assert cancelled.status_code==200,cancelled.text
+    assert post(client,owner,'payments.months',{'student':student}).json()==months
+
+
+def test_http_selective_waivers_preserve_cash_and_invalidate_previous_payment_preview(browser, monkeypatch):
+    from datetime import date
+    import monthly_finance as F
+
+    monkeypatch.setattr(F,'today',lambda:date(2026,12,18))
+    client,_=browser
+    owner=login(client)
+    student=post(client,owner,'students.create',intake(start_date='2026-10-15')).json()['id']
+    preview=post(client,owner,'payments.preview',dict(student=student,amount='1000')).json()
+    assert preview['months'][0]['start']=='2026-10-15'
+
+    read=lambda:post(client,owner,'student.monthly-relief.read',{'id':student})
+    current=read()
+    assert current.status_code==200,current.text
+    state=current.json()
+    month_ids=[m['id'] for m in state['months'] if m['start']<'2026-12-01']
+    change=dict(id=student,action='waive',period_ids=month_ids,revision=state['revision'],
+                reason='غياب شهرين',confirmed=True)
+    response=post(client,owner,'student.monthly-relief.update',change)
+    assert response.status_code==200,response.text
+    assert response.json()['waived']==6000
+    assert post(client,owner,'student.monthly-relief.update',change).status_code==422
+    rejected=post(client,owner,'payments.create',dict(student=student,amount='1000',confirmed=True,
+        revision=preview['revision'],tariff=preview['tariff'],request_token=str(uuid.uuid4())))
+    assert rejected.status_code==422,rejected.text
+    fresh=post(client,owner,'payments.preview',dict(student=student,amount='1000')).json()
+    assert fresh['months'][0]['start']=='2026-12-15'
+    restored=post(client,owner,'student.monthly-relief.update',dict(change,action='restore',
+        period_ids=month_ids[:1],revision=read().json()['revision'],reason='إعادة شهر واحد'))
+    assert restored.status_code==200,restored.text
+    assert restored.json()['restored']==3000
+    data=client.get('/api/snapshot').json()
+    child=next(item for item in data['students'] if item['id']==student)
+    assert not child['paused'] and not child['exempt']
+    assert child['account']['paid']==0 and not data['receipts']
+    assert sum(m['restorable'] for m in read().json()['months'])==3000
+
+
 def test_http_payment_preview_save_correct_cancel_pdf_and_expenses(browser):
     client,conn=browser;session=login(client)
     sid=post(client,session,'students.create',intake()).json()['id']

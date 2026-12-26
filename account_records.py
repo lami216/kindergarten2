@@ -133,11 +133,14 @@ def change_waiver(ident, *, actor, reason, new_amount=None, on_date=None, cancel
             c.execute('DELETE FROM monthly_waivers WHERE waiver_id=%s',(ident,))
             if not cancel:
                 import json
+                after={'amount':amount,'effective_on':str(day)}
+                if old['after_state'].get('scope'):
+                    after['scope']=old['after_state']['scope']
                 c.execute('''INSERT INTO monthly_waivers(student_id,fee_id,period_id,amount,effective_on,
                     request_token,request_hash,actor,reason,before_state,after_state)
                     VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s::jsonb,%s::jsonb) RETURNING waiver_id''',
                     (student,old['fee_id'],old['period_id'],amount,day,str(uuid.uuid4()),'waiver-correction',actor,reason,
-                     json.dumps(old,default=str),json.dumps({'amount':amount,'effective_on':str(day)})))
+                     json.dumps(old,default=str),json.dumps(after)))
                 new_id=c.fetchone()['waiver_id']
             else: new_id=None
             F._audit(c,student,None,'waiver_cancelled' if cancel else 'waiver_corrected',actor,old,{'replacement_id':new_id,'cash':0},reason)

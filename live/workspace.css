@@ -8,6 +8,19 @@
 @media print{aside,.topbar,footer,.page-receipt>.actions,.workspace-nav,button,#toast{display:none!important}main{margin:0!important;padding:0!important}.panel{border:0!important;box-shadow:none!important}.page-receipt{max-width:none}}
 
 .page-receipt .badge{color:var(--green);background:var(--soft);font-size:13px}.history-diff span{overflow-wrap:anywhere}
+
+.student-roster-choices .choice{display:inline-flex;align-items:center;justify-content:center;gap:7px;min-height:42px}
+.roster-count{background:var(--bg);border-radius:10px;min-inline-size:22px;padding-inline:6px;font-size:.85em;text-align:center}
+.student-roster-choices .active .roster-count{background:var(--surface)}
+@media(max-width:550px){.student-roster-choices .choice{flex:1;padding-inline:8px}.roster-count{min-inline-size:18px;padding-inline:4px}}
+@media(max-width:550px){
+    .paused-roster-table table{min-width:0;table-layout:fixed}
+    .paused-roster-table th:nth-child(2),.paused-roster-table td:nth-child(2){display:none}
+    .paused-roster-table th:first-child{width:43%}.paused-roster-table th:nth-child(3){width:32%}
+    .paused-roster-table :is(th,td){padding:8px 3px;white-space:normal;overflow-wrap:anywhere}
+    .paused-roster-table .row-person{gap:5px}.paused-roster-table .avatar{width:25px;height:25px;flex-shrink:0}
+    .paused-roster-table .status{font-size:11px}.paused-roster-table .attendance-badge{display:none}
+}
 .file-account-details{margin-top:18px;border-top:1px solid var(--border);padding-top:16px}.file-account-details>summary{color:var(--green);font-size:14px;cursor:pointer}.file-account-stats .account-date .stat-value{font-size:19px;direction:ltr;unicode-bidi:isolate}.account-fee-row{align-items:flex-start;font-size:14px}.account-fee-row>div{text-align:end}.account-fee-row small{display:block;color:var(--muted);margin-top:5px}.file-account-details .file-details{padding-bottom:14px}@media(max-width:600px){.file-account-stats .account-date .stat-value{font-size:17px}.account-fee-row{font-size:13px}}
 
 /* Child and parent details share one card, separated from the account above. */

@@ -168,7 +168,7 @@ def test_schema21_upgrade22_preserves_rows_reasons_cash_users_and_other_constrai
                              if before.get(table) != after.get(table)]
     with conn.cursor() as cursor:
         cursor.execute('SELECT MAX(version) AS version FROM app_schema_migrations')
-        assert cursor.fetchone()['version'] == 22
+        assert cursor.fetchone()['version'] == M.VERSION
         for table in ('student_attendance', 'teacher_attendance'):
             cursor.execute('SELECT conname,contype FROM pg_constraint WHERE conrelid=%s::regclass', (table,))
             constraints = {row['conname']:row['contype'] for row in cursor.fetchall()}

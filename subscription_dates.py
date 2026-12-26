@@ -29,16 +29,10 @@ def intake_date(value, birth):
 def profile_summary(p):
     account=p['account'];open_account=account['status']=='regular' and not account.get('departure_on')
     day=F.today()
-    cutoff=min(day,account.get('departure_on') or day,account.get('exempt_from') or day)
     outstanding=next((row for row in p['periods'] if row['paid']+row.get('waived',0)<row['price'] and
-        (open_account or F.period_due(account,row,day)<=cutoff)),None)
-    index=0
-    for row in p['periods']:
-        if row['no']!=index or row['paid']+row.get('waived',0)<row['price']:break
-        index+=1
-    next_start=outstanding['start'] if outstanding else F.anniversary(account['start_date'],index) if open_account else None
-    next_due=F.period_due(account,outstanding,day) if outstanding else F.period_due_date(account,
-        F.anniversary(account['start_date'],index),F.anniversary(account['start_date'],index+1),day) if open_account else None
+        (open_account or F.period_debt_visible(account,row,day))),None)
+    next_start=outstanding['start'] if outstanding else p['next_unpaid'] if open_account else None
+    next_due=F.period_due(account,outstanding,day) if outstanding else p['next_due'] if open_account else None
     return dict(paid_through=p['paid_through'],next_unpaid=next_start,next_due=next_due,
         partial_period=dict(start=outstanding['start'],end=outstanding['end'],due_date=F.period_due(account,outstanding,day),paid=outstanding['paid'],
             remaining=outstanding['price']-outstanding['paid']-outstanding.get('waived',0)) if outstanding and outstanding['paid'] else None,
@@ -63,6 +57,9 @@ def correct_start(c,student,value,*,actor,reason,birth,expected,expected_ledger)
     if old.get('departure_on') and anchor>old['departure_on']:
         raise ValueError('بداية الاشتراك لا تكون بعد تاريخ مغادرة الطالب.')
     if anchor==old['start_date']:return False
+    if (old.get('subscription_paused_on') or old.get('paused_periods')) and (
+            anchor.replace(day=1)!=old['start_date'].replace(day=1)):
+        raise ValueError('يمكن تصحيح يوم التسجيل داخل الشهر نفسه. تغيير الشهر ينقل الأشهر المرتبطة بإيقاف الاشتراك.')
     H.context(c,actor,reason)
     c.execute('SELECT period_id,period_no,starts,ends,price FROM monthly_periods WHERE student_id=%s ORDER BY period_no FOR UPDATE',(student,))
     periods=[dict(row) for row in c.fetchall()]

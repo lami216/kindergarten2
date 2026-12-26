@@ -1,6 +1,6 @@
 """Actual PostgreSQL: placement, audit, permission boundaries and conflicting edits."""
 import uuid
-from datetime import timedelta
+from datetime import date, timedelta
 from concurrent.futures import ThreadPoolExecutor
 import pytest
 import access_control as A
@@ -48,6 +48,55 @@ def test_three_states_percentages_excuses_and_unmarked_days(browser):
     current=client.get('/api/snapshot').json();assert current['attendance']['students'][ident]['total']==3
     with conn.cursor() as c:
         c.execute("SELECT COUNT(*) AS n FROM record_changes WHERE table_name='student_attendance'");assert c.fetchone()['n']==3
+
+
+def test_subscriptions_pause_daily_roster_but_keep_recorded_attendance(browser,monkeypatch):
+    client,_=browser
+    session=login(client)
+    pause_day=date(2026,11,15)
+    monkeypatch.setattr(F,'today',lambda:pause_day)
+    recorded=student(client,session)
+    unmarked=student(client,session)
+    assert save(client,session,'students',recorded).status_code==200
+
+    def change_subscription(student_id,action):
+        state=post(client,session,'student.monthly-relief.read',dict(id=student_id)).json()
+        result=post(client,session,'student.monthly-relief.update',dict(id=student_id,action=action,
+            revision=state['revision'],reason='اختبار الحضور أثناء التوقف',confirmed=True))
+        assert result.status_code==200,result.text
+
+    def roster(day):
+        result=post(client,session,'attendance.read',dict(kind='students',date=str(day)))
+        assert result.status_code==200,result.text
+        return {row['id']:row['entry'] for row in result.json()['items']}
+
+    def daily():
+        result=post(client,session,'attendance.daily',{})
+        assert result.status_code==200,result.text
+        return result.json()['students']
+
+    change_subscription(recorded,'pause')
+    change_subscription(unmarked,'pause')
+    assert set(roster(pause_day))=={recorded}
+    assert daily()['roster_total']==1
+    assert daily()['present']==1
+    assert save(client,session,'students',unmarked).status_code==422
+    assert save(client,session,'students',recorded,'excused',1).status_code==200
+
+    return_day=date(2026,11,18)
+    monkeypatch.setattr(F,'today',lambda:return_day)
+    assert set(roster(pause_day-timedelta(days=1)))=={recorded,unmarked}
+    middle=pause_day+timedelta(days=1)
+    assert roster(middle)=={} and daily()['roster_total']==0
+    change_subscription(recorded,'resume')
+    change_subscription(recorded,'pause')
+    assert roster(return_day)=={}
+    change_subscription(recorded,'resume')
+    assert roster(return_day)=={recorded:None}
+    assert daily()['roster_total']==1 and daily()['unmarked']==1
+    assert roster(middle)=={} and roster(pause_day)[recorded]['status']=='excused'
+    assert save(client,session,'students',recorded,on=middle).status_code==422
+    assert save(client,session,'students',recorded).status_code==200
 
 
 @pytest.mark.parametrize('case',['long-excuse','invalid-excuse','future','duplicate','unknown'])

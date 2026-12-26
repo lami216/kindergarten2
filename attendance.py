@@ -52,6 +52,30 @@ def percentages(counts):
             'absence_rate':round((counts['absent']+counts['excused'])*100/total,1) if total else None}
 
 
+# Resolve service dates from the pause ledger, including resumed accounts.
+# A resume also carries its original cutoff for older restored accounts.
+PAUSED_STUDENTS = sql.SQL('''WITH transitions AS (
+        SELECT h.student_id,h.audit_id,v.effective_on::date AS effective_on,v.paused
+        FROM monthly_audit h CROSS JOIN LATERAL (VALUES
+            (CASE h.action WHEN 'subscription_paused' THEN h.after_state->>'paused_on'
+               WHEN 'subscription_resumed' THEN h.after_state->>'resumed_on'
+               WHEN 'student_restored_for_review' THEN h.after_state->>'departure_on' END,
+             h.action<>'subscription_resumed'),
+            (CASE WHEN h.action='subscription_resumed' THEN h.before_state->>'paused_on' END,TRUE)
+        ) AS v(effective_on,paused)
+        WHERE h.action IN ('subscription_paused','subscription_resumed','student_restored_for_review')
+            AND (%(students)s::varchar[] IS NULL OR h.student_id=ANY(%(students)s))
+            AND v.effective_on::date<=%(day)s
+    ), latest AS (
+        SELECT DISTINCT ON (student_id) student_id,paused FROM transitions
+        ORDER BY student_id,effective_on DESC,audit_id DESC,paused
+    )
+    SELECT a.student_id FROM monthly_accounts a LEFT JOIN latest l USING(student_id)
+    WHERE (%(students)s::varchar[] IS NULL OR a.student_id=ANY(%(students)s))
+        AND (a.archived_at IS NULL OR (a.archived_at AT TIME ZONE 'Africa/Nouakchott')::date>%(day)s)
+        AND (l.paused OR (a.subscription_paused_on IS NULL AND a.departure_on<=%(day)s))''')
+
+
 def daily(conn, data=None):
     """Today's aggregate only, with the same eligible roster as daily read.
 
@@ -77,6 +101,9 @@ def daily(conn, data=None):
         for kind in allowed:
             table, entity, pk, _ = KINDS[kind]
             begins = 'birth_date' if kind == 'students' else 'hire_date'
+            pause_filter=sql.SQL('')
+            if kind == 'students':
+                pause_filter=sql.SQL(' AND (a.person_id IS NOT NULL OR p.student_id NOT IN ({}))').format(PAUSED_STUDENTS)
             # The unique person/day key keeps each eligible person in exactly
             # one row. All sections share this denominator; no averaged rates.
             c.execute(sql.SQL('''SELECT COUNT(*) AS roster_total,
@@ -84,10 +111,10 @@ def daily(conn, data=None):
                     COUNT(*) FILTER(WHERE a.status='absent') AS absent,
                     COUNT(*) FILTER(WHERE a.status='excused') AS excused
                 FROM {} p LEFT JOIN {} a ON a.person_id=p.{}
-                    AND a.on_date=%s AND a.cancelled_at IS NULL
-                WHERE p.archived_at IS NULL AND (p.{} IS NULL OR p.{}<=%s)''').format(
+                    AND a.on_date=%(day)s AND a.cancelled_at IS NULL
+                WHERE p.archived_at IS NULL AND (p.{} IS NULL OR p.{}<=%(day)s){}''').format(
                     sql.Identifier(entity), sql.Identifier(table), sql.Identifier(pk),
-                    sql.Identifier(begins), sql.Identifier(begins)), (on, on))
+                    sql.Identifier(begins), sql.Identifier(begins),pause_filter),dict(day=on,students=None))
             counts = c.fetchone()
             summary = percentages(counts)
             roster_total = int(counts['roster_total'])
@@ -177,10 +204,14 @@ def read(conn,data):
         c.execute(sql.SQL('SELECT * FROM {} WHERE on_date=%s').format(sql.Identifier(table)),(on,))
         records={r['person_id']:dict(r) for r in c.fetchall()}
         if entity=='students':
-            c.execute('''SELECT s.student_id AS id,s.full_name AS name,
+            c.execute(sql.SQL('''SELECT s.student_id AS id,s.full_name AS name,
                 sd.department_id,d.name AS department,p.revision AS photo_revision,p.image_data IS NOT NULL AS photo_present
                 FROM students s LEFT JOIN student_photos p USING(student_id) LEFT JOIN student_departments sd USING(student_id)
-                LEFT JOIN school_departments d USING(department_id) WHERE s.archived_at IS NULL AND (s.birth_date IS NULL OR s.birth_date<=%s) ORDER BY s.full_name,s.student_id''',(on,))
+                LEFT JOIN school_departments d USING(department_id)
+                WHERE s.archived_at IS NULL AND (s.birth_date IS NULL OR s.birth_date<=%(day)s)
+                    AND (s.student_id NOT IN ({}) OR s.student_id=ANY(%(marked)s))
+                ORDER BY s.full_name,s.student_id''').format(PAUSED_STUDENTS),
+                dict(day=on,students=None,marked=[ident for ident,row in records.items() if not row['cancelled_at']]))
         else:
             c.execute('''SELECT t.national_id AS id,t.full_name AS name,
                 t.department_id,d.name AS department,COALESCE(t.display_national_id,t.national_id) AS identity
@@ -240,6 +271,13 @@ def save(conn,data,profile):
             action='delete' if cancelled else 'edit' if old else 'create'
             A.require(c,resource+'.'+action)
             if person['archived_at'] and (not old or on>person['archived_at'].date()):raise ValueError('لا يمكن تسجيل حضور جديد لملف مؤرشف.')
+            if entity=='students' and not old:
+                # Lock in the same order as pause/resume. Read its ledger in a
+                # new statement after the lock so waiting sees the committed change.
+                c.execute('SELECT student_id FROM monthly_accounts WHERE student_id=%s FOR SHARE',(ident,))
+                c.execute(PAUSED_STUDENTS,dict(day=on,students=[ident]))
+                if c.fetchone():
+                    raise ValueError('الاشتراك متوقف في هذا التاريخ؛ لا يمكن تسجيل حضور جديد.')
             begins=person.get('hire_date') if entity=='teachers' else person.get('birth_date')
             if begins and on<begins:raise ValueError('التاريخ أقدم من تاريخ التوظيف أو ميلاد الطالب.')
             if old:

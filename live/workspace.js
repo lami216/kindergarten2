@@ -2,6 +2,7 @@
 'use strict';
 let receiptPageId=null,toolTab='fees',toolTable='parents',toolRows=null,toolQuery='',toolPage=1,toolArchived=false;
 let feeDraft=null,teacherOptions=[],reportData=null,reportRequest=null,reportExport=null;
+let studentRosterGroup='active';
 const listState=new Map();let noticeTimer;
 const workspaceCall=liveCall;
 liveCall=async function(operation,data){
@@ -12,7 +13,7 @@ liveCall=async function(operation,data){
 const workspaceLoginScreen=liveLoginScreen;
 liveLoginScreen=function(){
     toolFetch++;toolRows=null;feeDraft=null;teacherOptions=[];reportData=null;reportRequest=null;
-    receiptPageId=null;includeArchivedReceipts=false;listState.clear();$('#nav-workspace')?.remove();
+    receiptPageId=null;includeArchivedReceipts=false;studentRosterGroup='active';archiveScreen.query='';listState.clear();$('#nav-workspace')?.remove();
     workspaceLoginScreen();
 };
 function pageTop(){window.scrollTo({top:0,left:0,behavior:'instant'});document.querySelector('main')?.scrollTo(0,0);}
@@ -41,6 +42,40 @@ function pageSlice(kind,rows,renderer){
 function pager(kind){const s=listState.get(kind);return !s?'' : `<div class="pager"><button type="button" class="secondary" data-list="${kind}" data-delta="-1" ${s.page===1?'disabled':''}>${I18N.tr("ui.a9e9d067101a")}</button><span>${I18N.tr("ui.77334549457e",{p0:s.page,p1:s.pages,p2:s.rows.length})}</span><button type="button" class="secondary" data-list="${kind}" data-delta="1" ${s.page===s.pages?'disabled':''}>${I18N.tr("ui.5cf7af74fd3a")}</button></div>`;}
 const workspaceStudentRows=studentRows;
 studentRows=rows=>pageSlice('students',rows,workspaceStudentRows)+'<tr><td colspan="4">'+pager('students')+'</td></tr>';
+studentListRoster=function(){
+    const roster=students.filter(student=>studentEnrollment(student)===studentRosterGroup);
+    if(studentRosterGroup==='paused')roster.sort((a,b)=>Number(b.account?.due>0)-Number(a.account?.due>0));
+    return roster;
+};
+const workspaceRosterStatus=status;
+status=function(student){
+    if(page!=='students'||profileId||studentEnrollment(student)!=='paused')return workspaceRosterStatus(student);
+    const debt=student.account?.due;
+    if(debt==null)return '<span class="muted" data-paused-balance="unknown">—</span>';
+    return debt>0?`<span class="status amber" data-paused-balance="due">${I18N.tr('studentRoster.balanceDue',{amount:money(debt)})}</span>`:
+        `<span class="status" data-paused-balance="clear">${I18N.tr('studentRoster.noDue')}</span>`;
+};
+
+function studentRosterChoices(selected){
+    const counts={active:0,paused:0,archived:0};
+    const labels={active:I18N.tr('studentRoster.active'),paused:I18N.tr('studentRoster.paused'),archived:I18N.tr('studentRoster.archived')};
+    students.forEach(student=>counts[studentEnrollment(student)]++);
+    return `<div class="choices student-roster-choices" role="group" aria-label="${I18N.tr('studentRoster.groups')}">${
+        Object.keys(counts).map(group=>`<button type="button" class="choice ${selected===group?'active':''}" data-student-group="${group}" aria-pressed="${selected===group}" ${group==='archived'?'id="open-archive"':''} ${selected==='archived'&&group==='active'?'data-back-active':''}>${
+            labels[group]} <span class="roster-count">${I18N.number(counts[group])}</span></button>`).join('')}</div>`;
+}
+
+function openStudentRoster(group){
+    studentRosterGroup=group==='paused'?'paused':'active';
+    studentMode='list';
+    if(group!=='archived')archiveScreen.query='';
+    navigate(group==='archived'?'archives':'students');
+}
+
+function pausedPaymentAvailable(student){
+    return !student.exempt && (student.account?.due>0 || student.account?.monthly_collectible);
+}
+
 let includeArchivedReceipts=false;
 receiptRows=function(){
     const rows=receipts.filter(r=>{
@@ -54,7 +89,13 @@ receiptRows=function(){
     }).join('')||`<div class="empty">${I18N.tr("ui.e9325c1ddd94")}</div>`);
     return html+pager('receipts');
 };
-paymentOptions=function(term=''){return `<option value="">${I18N.tr("ui.933ca4c3edbc")}</option>${students.filter(s=>!s.cancelled&&childMatches(s,term)).map(s=>'<option value="'+esc(s.id)+'">'+esc([s.name,s.parent,s.phone].filter(Boolean).join(' · '))+'</option>').join('')}`;};
+paymentOptions=function(term=''){
+    const matches=students.filter(student=>studentEnrollment(student)!=='archived'&&childMatches(student,term));
+    const option=student=>`<option value="${esc(student.id)}">${esc([student.name,student.parent,student.phone].filter(Boolean).join(' · '))}</option>`;
+    const paused=matches.filter(student=>studentEnrollment(student)==='paused'&&pausedPaymentAvailable(student));
+    return `<option value="">${I18N.tr('ui.933ca4c3edbc')}</option>${matches.filter(student=>studentEnrollment(student)==='active').map(option).join('')}${
+        paused.length?`<optgroup label="${I18N.tr('studentRoster.pausedPayments')}">${paused.map(option).join('')}</optgroup>`:''}`;
+};
 const workspaceReceiptList=receiptList;
 receiptList=()=>workspaceReceiptList().replace('</label>',`</label><label class="check-row body-space"><input type="checkbox" id="receipt-archived" ${includeArchivedReceipts?'checked':''}>${I18N.tr("ui.66af593f13d7")}</label>`);
 openReceipt=function(id){receiptPageId=Number(id);page='receipt';render();pageTop();};
@@ -100,13 +141,13 @@ demoShowMetrics=function(){
     $('#demo-activity-body').innerHTML='<p class="muted">'+esc(user.admin?`${I18N.tr("ui.71b8637823f9")}`:labels.join(`${I18N.tr("ui.bc4d631526af")} `)||`${I18N.tr("ui.b69fafc9d9c7")}`)+'</p><div class="stats">'+stat('🎒','طلاب سجلهم',m.students)+stat('📦','مصروفات سجلها',m.expenses)+stat('💵','صافي مصروفاته',money(m.cash),'أوقية قديمة')+stat('🧾','دفعات سجلها',m.payments)+stat('✏️','تعديلات محفوظة',m.edits)+stat('🕘','إلغاءات محفوظة',m.cancellations)+'</div>';
 };
 function archiveRows(){
-    const input=archiveScreen.query||'',rows=students.filter(s=>s.cancelled&&childMatches(s,input));
+    const input=archiveScreen.query||'',rows=students.filter(s=>studentEnrollment(s)==='archived'&&childMatches(s,input));
     const html=pageSlice('archives',rows,rs=>rs.map(s=>`<div class="list-card"><div class="row-person">${studentAvatar(s)}<div><strong>${esc(s.name)}</strong><small>${esc(s.parent)} · ${esc(s.phone)}</small></div></div><div class="actions"><button class="secondary small" data-archive-profile="${esc(s.id)}">${I18N.tr("ui.b5ba49dd5f73")}</button>${canRestore()?`<button class="secondary small" data-restore="${esc(s.id)}">${I18N.tr("ui.41c88d959d57")}</button>`:''}</div></div>`).join('')||`<div class="empty">${I18N.tr("ui.99eacb2dec0f")}</div>`);
     return html+pager('archives');
 }
 function archiveScreen(){
     const input=archiveScreen.query||'';
-    return `${heading(`${I18N.tr("ui.66981cf53742")}`,`${I18N.tr("ui.f269eeee68d3")}`,`<button class="secondary" data-back-active>${I18N.tr("ui.e88c75392bba")}</button>`)}<div class="panel"><label>${I18N.tr("ui.17a50b597424")}<input id="archive-search" value="${esc(input)}" placeholder="${I18N.tr("ui.f6a88989e182")}"></label><div id="archive-rows">${archiveRows()}</div></div>`;
+    return `${heading(`${I18N.tr("ui.66981cf53742")}`,`${I18N.tr("ui.f269eeee68d3")}`)}${studentRosterChoices('archived')}<div class="panel"><label>${I18N.tr("ui.17a50b597424")}<input id="archive-search" value="${esc(input)}" placeholder="${I18N.tr("ui.f6a88989e182")}"></label><div id="archive-rows">${archiveRows()}</div></div>`;
 }
 function openProtected(title,body){
     $('#record-content').innerHTML=`<div class="dialog-head"><h2>${esc(title)}</h2><button type="button" class="quiet" id="workspace-close" aria-label="${I18N.tr("ui.ca90c297b099")}">✕</button></div>${body}`;
@@ -130,6 +171,7 @@ profile=function(){
     const s=students.find(s=>s.id===profileId);let html=workspaceProfile();
     const template=document.createElement('template');template.innerHTML=html;
     const financePanel=template.content.querySelector('#profile-receipts')?.closest('section');
+    if(studentEnrollment(s)==='paused'&&!pausedPaymentAvailable(s))template.content.querySelector('#profile-pay')?.remove();
     if(financePanel&&s.start)financePanel.insertAdjacentHTML('beforeend',`<p class="muted body-space subscription-anchor-note">${I18N.tr('payments.subscriptionAnchor',{date:esc(I18N.date(s.start))})}</p>`);
     const form=template.content.querySelector('#profile-edit-child');
     if(form){form.dataset.revision=s.revision;form.dataset.parentRevision=s.parent_revision||'';form.insertAdjacentHTML('beforeend',`<fieldset class="body-space"><legend>${I18N.tr("ui.108b2e28b04d")}</legend><div id="pickup-fields">${pickupFields(s.pickups||[])}</div><button type="button" class="secondary small" data-add-pickup>${I18N.tr("ui.4cdf6e2b8128")}</button><p class="muted">${I18N.tr("ui.e0821e7da378")}</p></fieldset>`);}
@@ -151,7 +193,7 @@ function summaryWindow(label){
     const o=liveData.overview;if(!o)return;
     let body='',target='';
     if(label===`${I18N.tr("ui.e88c75392bba")}`){
-        body=detailLine(`${I18N.tr("ui.e88c75392bba")}`,o.students_count)+detailLine(`${I18N.tr("ui.d71adf2da096")}`,o.archived_students||0);
+        body=detailLine(`${I18N.tr("ui.e88c75392bba")}`,o.students_count)+detailLine(I18N.tr('studentRoster.paused'),o.paused_students||0)+detailLine(`${I18N.tr("ui.d71adf2da096")}`,o.archived_students||0);
         target=demoCan('students')?`<button class="secondary" data-summary-go="students">${I18N.tr("ui.591a28aae99e")}</button>`:'';
     }else if(label===I18N.tr('dashboard.exemptChildren')){
         body=detailLine(label,o.exempt_children);
@@ -227,7 +269,7 @@ showHistory=function(){
     const type=$('#history-type').value,action=$('#history-action').value,term=searchText($('#history-search').value);
     const rows=changes.filter(x=>(!type||x.type===type)&&(!action||x.action===action)&&searchText(JSON.stringify(x)).includes(term)).slice().reverse();
     const hidden=new Set(['request_token','request_hash','request_fingerprint','image_data']);
-    const technical=new Set(['month_id','settlement_id','managed_month','source','created_at','updated_at','cancelled_at','archived_at','entry_cancelled_at','payment_id','advance_id','receipt_id','sale_id','delivery_id','transfer_id','attendance_id','revision','image_sha256','sha256','actor_user_id','archived_by','cancelled_by','display_national_id','closed_after_period_no']);
+    const technical=new Set(['month_id','settlement_id','managed_month','source','created_at','updated_at','cancelled_at','archived_at','entry_cancelled_at','payment_id','advance_id','receipt_id','sale_id','delivery_id','transfer_id','attendance_id','revision','image_sha256','sha256','actor_user_id','archived_by','cancelled_by','display_national_id','closed_after_period_no','paused_periods']);
     const references=new Set(['student_id','father_id','national_id','teacher_id','department_id','person_id']);
     const value=(v,k,labels={})=>{
         if(v===null||v===undefined)return '—';
@@ -241,7 +283,7 @@ showHistory=function(){
     const html=pageSlice('history',rows,rs=>rs.map(x=>{
         const before=x.before||{},after=x.after||{},fields=[...new Set([...Object.keys(before),...Object.keys(after)])].filter(k=>JSON.stringify(before[k])!==JSON.stringify(after[k])&&!hidden.has(k));
         // The bridge's convenient aliases must not duplicate the original audit fields.
-        const aliases={name:'full_name',amount:'amount_total',paid:'amount_paid',date:after.received_on||before.received_on?'received_on':'expense_date',student:'student_id'};
+        const aliases={name:'full_name',amount:'amount_total',paid:'amount_paid',date:after.received_on||before.received_on?'received_on':'expense_date',student:'student_id',departure_on:'subscription_paused_on'};
         const visible=fields.filter(k=>!technical.has(k)&&!(aliases[k]&&fields.includes(aliases[k]))&&!(k==='cancelled'&&fields.some(f=>['state','archived_at','cancelled_at'].includes(f))));
         const person=['gilet_sales','gilet_deliveries','account_status_requests','monthly_gilet_cancellations'].includes(x.type)?students.find(s=>s.id===(after.student||before.student||after.student_id||before.student_id)):null;
         const title=x.subject||person?.name||after.full_name||after.name||after.category||after.item_name||before.full_name||before.name||before.category||I18N.tr('history.unavailableReference');
@@ -266,9 +308,15 @@ render=function(){
         document.querySelector('nav').insertBefore(button,$('#demo-logout'));
     }
     if($('#nav-workspace')){$('#nav-workspace').hidden=false;$('#nav-workspace').classList.toggle('active',page==='tools');}
-    if(page==='students'&&!profileId&&demoCan('students')){
-        const headingBox=$('#content .page-heading .actions')||$('#content .page-heading');
-        if(!$('#open-archive')){const b=document.createElement('button');b.id='open-archive';b.className='secondary';b.textContent=`${I18N.tr("ui.66981cf53742")}`;b.onclick=()=>navigate('archives');headingBox?.append(b);}
+    if(page==='students'&&!profileId&&$('#student-rows')&&demoCan('students')){
+        $('#content .page-heading').insertAdjacentHTML('afterend',studentRosterChoices(studentRosterGroup));
+        if(studentRosterGroup==='paused'){
+            $('#student-rows').closest('.table-wrap').classList.add('paused-roster-table');
+            const listTitle=$('#student-rows').closest('.panel').querySelector('.filters h2');
+            listTitle.firstChild.textContent=I18N.tr('studentRoster.pausedTitle')+' ';
+            const empty=$('#student-rows .empty');
+            if(empty)empty.textContent=I18N.tr('studentRoster.emptyPaused');
+        }
     }
     if(page==='dashboard'){
         document.querySelectorAll('#content [data-profile]').forEach(b=>{if(students.find(s=>s.id===b.dataset.profile)?.cancelled)b.closest('.receipt-row')?.remove();});
@@ -276,7 +324,10 @@ render=function(){
     }
     const receiptToggle=$('#receipt-archived');if(receiptToggle)receiptToggle.onchange=()=>{includeArchivedReceipts=receiptToggle.checked;$('#receipt-rows').innerHTML=receiptRows();bindReceiptRows();};
     const archiveInput=$('#archive-search');if(archiveInput)archiveInput.oninput=event=>{archiveScreen.query=event.target.value;$('#archive-rows').innerHTML=archiveRows();};
-    const rosterSearch=$('#student-search');if(rosterSearch)rosterSearch.oninput=e=>{$('#student-rows').innerHTML=studentRows(students.filter(s=>!s.cancelled&&childMatches(s,e.target.value)));bindProfiles();};
+    const rosterSearch=$('#student-search');if(rosterSearch)rosterSearch.oninput=e=>{
+        $('#student-rows').innerHTML=studentRows(studentListRoster().filter(s=>childMatches(s,e.target.value)));
+        bindProfiles();
+    };
     bindWorkspaceInputs();
 };
 async function loadWorkspace(){
@@ -334,6 +385,18 @@ liveSubmit=async function(form){
 document.addEventListener('click',async e=>{
     const target=e.target.closest('button');if(!target)return;
     const handle=()=>{e.preventDefault();e.stopImmediatePropagation();};
+    if(target.dataset.studentGroup){
+        handle();
+        if(target.getAttribute('aria-pressed')==='true')return;
+        openStudentRoster(target.dataset.studentGroup);
+        $(`#content [data-student-group="${target.dataset.studentGroup}"]`)?.focus({preventScroll:true});
+        return;
+    }
+    if(target.matches('nav [data-page="students"]'))studentRosterGroup='active';
+    if(target.id==='back-students'&&profileId){
+        const student=students.find(item=>item.id===profileId);
+        if(student){handle();openStudentRoster(studentEnrollment(student));return;}
+    }
     if(target.hasAttribute('data-add-pickup')){handle();const container=$('#pickup-fields');if(container.children.length>=12){toast(`${I18N.tr("ui.fdd109831559")}`,'error');return;}container.insertAdjacentHTML('beforeend',pickupFields([{}]));return;}
     if(target.dataset.list){handle();const kind=target.dataset.list,s=listState.get(kind);s.page+=Number(target.dataset.delta);if(kind==='students'){$('#student-rows').innerHTML=studentRows(s.rows);bindProfiles();}else if(kind==='receipts'){$('#receipt-rows').innerHTML=receiptRows();bindReceiptRows();}else if(kind==='history')showHistory();else if(kind==='expenses')repaintExpenses();else if(kind==='archives')$('#archive-rows').innerHTML=archiveRows();else render();return;}
     if(target.hasAttribute('data-return-receipts')){handle();financeTab='receipts';navigate('payments');return;}
@@ -343,7 +406,12 @@ document.addEventListener('click',async e=>{
     if(target.dataset.settle){handle();const x=expenses.find(x=>String(x.id)===target.dataset.settle);openProtected(`${I18N.tr("ui.767331a12218")}`,`<form id="settlement-form" data-id="${x.id}" data-revision="${esc(x.revision)}"><p>${I18N.tr("ui.6005f325771c",{p0:money(x.amount-x.paid)})}</p><div class="form-grid">${fieldInput({key:'amount',label:`${I18N.tr("ui.3626e6063316")}`,type:'number',required:true},x.amount-x.paid)}${fieldInput({key:'date',label:`${I18N.tr("ui.1de51d2cdd19")}`,type:'date',required:true},today)}</div>${confirmation()}</form>`);return;}
     if(target.dataset.accountSetup){handle();openProtected(`${I18N.tr("ui.e2c11e28454d")}`,`<form id="account-setup-form" data-student="${esc(target.dataset.accountSetup)}"><p class="notice-box">${I18N.tr("ui.1be153852fae")}</p>${fieldInput({key:'start',label:`${I18N.tr("ui.e1e660e94889")}`,type:'date',required:true},today)}<label>${I18N.tr("ui.c3a4749caed4")}<select name="status"><option value="regular">${I18N.tr("ui.5e1b515f1b13")}</option><option value="exempt">${I18N.tr("ui.a3ae7c221c0f")}</option></select></label>${confirmation()}</form>`);return;}
     if(target.dataset.waiver){handle();waiverWindow(target.dataset.waiver);return;}
-    if(target.dataset.summaryGo){handle();$('#record-dialog').close();if(target.dataset.summaryGo==='payments')financeTab='receipts';navigate(target.dataset.summaryGo);return;}
+    if(target.dataset.summaryGo){
+        handle();$('#record-dialog').close();
+        if(target.dataset.summaryGo==='payments')financeTab='receipts';
+        if(target.dataset.summaryGo==='students')openStudentRoster('active');else navigate(target.dataset.summaryGo);
+        return;
+    }
     if(target.dataset.toolTab){handle();toolTab=target.dataset.toolTab;render();pageTop();loadWorkspace();return;}
     if(target.dataset.toolPage){handle();toolPage+=Number(target.dataset.toolPage);loadToolRows();pageTop();return;}
     if(target.dataset.toolMode){handle();toolEditor(target.dataset.toolId,target.dataset.toolMode);return;}

@@ -6,7 +6,8 @@ def decorate(conn, entries):
         return entries
     records = [state for entry in entries for state in (entry['before'], entry['after']) if state]
     keys = {key: sorted({str(row[key]) for row in records if row.get(key) is not None})
-            for key in ('student_id', 'father_id', 'national_id', 'teacher_id', 'department_id', 'person_id')}
+            for key in ('student_id', 'father_id', 'national_id', 'teacher_id', 'department_id', 'person_id',
+                        'period_id', 'target_period_id')}
     students = sorted(set(keys['student_id'] + keys['person_id']))
     teachers = sorted(set(keys['national_id'] + keys['teacher_id'] + keys['person_id']))
     def names(query, values):
@@ -20,6 +21,8 @@ def decorate(conn, entries):
         'teachers': names("SELECT national_id AS id,full_name||' · '||COALESCE(display_national_id,national_id) AS label FROM teachers WHERE national_id=ANY(%s)", teachers),
         'parents': names("SELECT father_id AS id,concat_ws(' · ',COALESCE(father_name,mother_name),COALESCE(father_mobile,mother_mobile)) AS label FROM parents WHERE father_id=ANY(%s)", keys['father_id']),
         'departments': names('SELECT department_id AS id,name AS label FROM school_departments WHERE department_id::text=ANY(%s)', keys['department_id']),
+        'months': names("SELECT period_id AS id,to_char(starts,'YYYY-MM') AS label FROM monthly_periods WHERE period_id::text=ANY(%s)",
+                        sorted(set(keys['period_id'] + keys['target_period_id']))),
     }
     output = []
     for entry in entries:
@@ -27,7 +30,8 @@ def decorate(conn, entries):
         def reference_labels(state):
             result = {}
             for key, group in (('student_id','students'),('father_id','parents'),('department_id','departments'),
-                               ('national_id','teachers'),('teacher_id','teachers'),
+                               ('national_id','teachers'),('teacher_id','teachers'),('period_id','months'),
+                               ('target_period_id','months'),
                                ('person_id','teachers' if kind=='teacher_attendance' else 'students')):
                 value = (state or {}).get(key)
                 if value is not None and str(value) in maps[group]:

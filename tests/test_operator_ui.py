@@ -15,11 +15,10 @@ import streamlit as st
 import monthly_finance as F
 import ui
 from sections import dashboard
-keys = ('total_cash', 'expenses', 'remaining_cash', 'due_now', 'registration_children',
+keys = ('students_count', 'total_cash', 'expenses', 'remaining_cash', 'due_now', 'registration_children',
         'gilet_count', 'registration_cash', 'gilet_cash', 'monthly_cash', 'prepaid_cash',
         'salary_cash', 'advance_cash', 'operational_cash')
 with patch.object(F, 'financial_overview', return_value=dict.fromkeys(keys, 0)), \\
-     patch.object(dashboard, '_get_scalar', return_value=0), \\
      patch.object(ui, 'df', return_value=pd.DataFrame()):
     dashboard.render(None)
 '''

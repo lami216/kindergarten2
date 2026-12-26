@@ -7002,5 +7002,217 @@
   "attendanceOverview.invalidDepartment": {
     "ar": "اختر قسمًا صحيحًا.",
     "fr": "Choisissez une classe valide."
+  },
+  "monthlyRelief.heading": {
+    "ar": "إدارة الاشتراك",
+    "fr": "Gestion de l’abonnement"
+  },
+  "monthlyRelief.paused": {
+    "ar": "الاشتراك متوقف",
+    "fr": "Abonnement suspendu"
+  },
+  "monthlyRelief.pausedNote": {
+    "ar": "توقّف احتساب أشهر جديدة. يمكنك استئناف الاشتراك من هذا الملف.",
+    "fr": "Les nouvelles mensualités sont suspendues. Vous pouvez reprendre l’abonnement depuis ce dossier."
+  },
+  "monthlyRelief.waive": {
+    "ar": "إعفاء أشهر",
+    "fr": "Exonérer des mois"
+  },
+  "monthlyRelief.restore": {
+    "ar": "إلغاء إعفاء",
+    "fr": "Annuler une exonération"
+  },
+  "monthlyRelief.pause": {
+    "ar": "إيقاف الاشتراك",
+    "fr": "Suspendre l’abonnement"
+  },
+  "monthlyRelief.resume": {
+    "ar": "استئناف الاشتراك",
+    "fr": "Reprendre l’abonnement"
+  },
+  "monthlyRelief.waiveNote": {
+    "ar": "حدّد الأشهر التي تريد إعفاء المتبقي منها. يبقى الاشتراك بحالته الحالية وتبقى الدفعات المسجلة محفوظة.",
+    "fr": "Sélectionnez les mois dont vous souhaitez exonérer le solde. L’abonnement et les règlements enregistrés sont conservés."
+  },
+  "monthlyRelief.restoreNote": {
+    "ar": "إلغاء الإعفاء يعيد المبلغ المعفى إلى رصيد الشهر ويصبح مستحقًا حسب موعده.",
+    "fr": "L’annulation rétablit le solde exonéré, payable à la date d’échéance du mois."
+  },
+  "monthlyRelief.pauseNote": {
+    "ar": "يتوقف احتساب أشهر جديدة من اليوم ويظل ملف الطالب متاحًا.",
+    "fr": "Les nouvelles mensualités sont suspendues dès aujourd’hui. Le dossier reste accessible."
+  },
+  "monthlyRelief.resumeNote": {
+    "ar": "يُستأنف احتساب الاشتراك من شهر العودة، وتظل الإعفاءات المسجّلة سارية.",
+    "fr": "La facturation reprend au mois du retour. Les exonérations enregistrées restent valables."
+  },
+  "monthlyRelief.noUnpaid": {
+    "ar": "لا توجد أشهر عليها مبلغ متبقٍ للإعفاء.",
+    "fr": "Aucune mensualité avec un solde à exonérer."
+  },
+  "monthlyRelief.noWaivers": {
+    "ar": "لا توجد إعفاءات شهرية يمكن إلغاؤها.",
+    "fr": "Aucune exonération mensuelle à annuler."
+  },
+  "monthlyRelief.waiveTotal": {
+    "ar": "إجمالي الإعفاء المحدّد",
+    "fr": "Total à exonérer"
+  },
+  "monthlyRelief.restoreTotal": {
+    "ar": "المبلغ الذي سيعود إلى الرصيد",
+    "fr": "Montant à rétablir"
+  },
+  "monthlyRelief.chooseMonths": {
+    "ar": "حدّد الأشهر",
+    "fr": "Sélectionnez les mois"
+  },
+  "monthlyRelief.optionalMonths": {
+    "ar": "إعفاء أشهر عند الإيقاف (اختياري)",
+    "fr": "Exonérer des mois lors de la suspension (facultatif)"
+  },
+  "monthlyRelief.remaining": {
+    "ar": "المتبقي",
+    "fr": "Reste à payer"
+  },
+  "monthlyRelief.alreadyWaived": {
+    "ar": "المبلغ المعفى",
+    "fr": "Montant exonéré"
+  },
+  "monthlyRelief.alreadyPaid": {
+    "ar": "دُفع منه {amount}",
+    "fr": "Déjà réglé : {amount}"
+  },
+  "monthlyRelief.unavailable": {
+    "ar": "هذا الإجراء غير متاح على الاشتراك بحالته الحالية.",
+    "fr": "Cette action est indisponible dans l’état actuel de l’abonnement."
+  },
+  "monthlyRelief.paymentTarget": {
+    "ar": "شهر الدفعة",
+    "fr": "Mois du règlement"
+  },
+  "monthlyRelief.paymentOldest": {
+    "ar": "حسب ترتيب الأشهر",
+    "fr": "Par ordre chronologique"
+  },
+  "monthlyRelief.paymentOption": {
+    "ar": "{month} · المتبقي {amount}",
+    "fr": "{month} · reste {amount}"
+  },
+  "monthlyRelief.paymentOptionsFailed": {
+    "ar": "تعذّر تحميل الأشهر.",
+    "fr": "Impossible de charger les mois."
+  },
+  "monthlyRelief.invalidPayMonth": {
+    "ar": "اختر شهرًا صالحًا للدفعة.",
+    "fr": "Choisissez un mois valide pour ce règlement."
+  },
+  "monthlyRelief.unavailablePayMonth": {
+    "ar": "هذا الشهر غير متاح للدفع. اختر شهرًا عليه رصيد متبقٍ.",
+    "fr": "Choisissez un mois qui reste à régler."
+  },
+  "monthlyRelief.overpayMonth": {
+    "ar": "المبلغ أكبر من المتبقي على الشهر المختار.",
+    "fr": "Le montant dépasse le solde du mois sélectionné."
+  },
+  "monthlyRelief.badResumeDate": {
+    "ar": "تاريخ استئناف الاشتراك خارج نطاق الأشهر المسموح.",
+    "fr": "La date de reprise est hors de la période autorisée."
+  },
+  "monthlyRelief.badAction": {
+    "ar": "اختر إجراء الاشتراك الصحيح.",
+    "fr": "Choisissez une action valide pour cet abonnement."
+  },
+  "monthlyRelief.badMonthList": {
+    "ar": "اختر أشهر الاشتراك من القائمة.",
+    "fr": "Choisissez les mois de l’abonnement dans la liste."
+  },
+  "monthlyRelief.badSelection": {
+    "ar": "اختر الأشهر المناسبة للإجراء.",
+    "fr": "Sélectionnez des mois compatibles avec cette action."
+  },
+  "monthlyRelief.reasonRequired": {
+    "ar": "اكتب سبب تغيير الاشتراك.",
+    "fr": "Indiquez le motif de la modification de l’abonnement."
+  },
+  "monthlyRelief.stale": {
+    "ar": "تغيّر الاشتراك منذ فتحه؛ حدّث الأشهر وراجع التغيير من جديد.",
+    "fr": "L’abonnement a changé. Actualisez la liste des mois et vérifiez la modification."
+  },
+  "monthlyRelief.stateChanged": {
+    "ar": "حالة حساب الطالب لا تسمح بهذا الإجراء الآن.",
+    "fr": "L’état du compte de l’élève empêche cette action."
+  },
+  "monthlyRelief.monthsChanged": {
+    "ar": "بعض الأشهر المختارة غير متاحة؛ راجع الاشتراك من جديد.",
+    "fr": "Certains mois sélectionnés ont changé. Vérifiez à nouveau l’abonnement."
+  },
+  "monthlyRelief.confirmationRequired": {
+    "ar": "أكد التغيير أولًا.",
+    "fr": "Confirmez d’abord la modification."
+  },
+  "field.period_id": {
+    "ar": "شهر الاشتراك",
+    "fr": "Mois de l’abonnement"
+  },
+  "field.target_period_id": {
+    "ar": "شهر الدفعة",
+    "fr": "Mois du règlement"
+  },
+  "field.effective_on": {
+    "ar": "تاريخ السريان",
+    "fr": "Date d’effet"
+  },
+  "field.subscription_paused_on": {
+    "ar": "تاريخ إيقاف الاشتراك",
+    "fr": "Date de suspension de l’abonnement"
+  },
+  "monthlyRelief.startMonthLocked": {
+    "ar": "يمكن تصحيح يوم التسجيل داخل الشهر نفسه. تغيير الشهر ينقل الأشهر المرتبطة بإيقاف الاشتراك.",
+    "fr": "Vous pouvez corriger le jour de l’inscription dans le même mois. Changer le mois déplacerait les mensualités liées à la suspension."
+  },
+  "studentRoster.groups": {
+    "ar": "حالة الطلاب",
+    "fr": "Statut des élèves"
+  },
+  "studentRoster.active": {
+    "ar": "الحاليون",
+    "fr": "Actifs"
+  },
+  "studentRoster.paused": {
+    "ar": "الموقوفون",
+    "fr": "Suspendus"
+  },
+  "studentRoster.archived": {
+    "ar": "المؤرشفون",
+    "fr": "Archivés"
+  },
+  "studentRoster.pausedTitle": {
+    "ar": "الطلاب الموقوفون",
+    "fr": "Élèves suspendus"
+  },
+  "studentRoster.emptyPaused": {
+    "ar": "لا يوجد طلاب موقوفون حاليًا.",
+    "fr": "Aucun élève suspendu pour le moment."
+  },
+  "studentRoster.balanceDue": {
+    "ar": "عليه {amount} أوقية",
+    "fr": "{amount} MRO à régler"
+  },
+  "studentRoster.noDue": {
+    "ar": "لا دين مستحق",
+    "fr": "Aucun impayé"
+  },
+  "studentRoster.pausedPayments": {
+    "ar": "موقوفون يمكنهم السداد",
+    "fr": "Élèves suspendus avec un solde à régler"
+  },
+  "studentRoster.pausedAttendance": {
+    "ar": "الاشتراك متوقف في هذا التاريخ؛ لا يمكن تسجيل حضور جديد.",
+    "fr": "L’inscription est suspendue à cette date. Aucun nouveau relevé de présence ne peut être saisi."
+  },
+  "monthlyRelief.resumeExemptNote": {
+    "ar": "يعود الطالب إلى قائمة الطلاب الحاليين، ويظل إعفاؤه من الرسوم ساريًا.",
+    "fr": "L’élève revient dans la liste des élèves actifs et conserve son exonération."
   }
 }
